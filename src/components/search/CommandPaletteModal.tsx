@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
-  Search, Plus, Download, Maximize2, Minimize2, 
-  User, ArrowRight, CornerDownLeft, Sparkles, 
-  FileText, CheckCircle2, Target, Users, Sprout, LayoutGrid, Activity
+  Search, Plus, CornerDownLeft, FileText
 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 
@@ -17,9 +15,10 @@ interface CommandPaletteModalProps {
 
 interface PaletteItem {
   id: string;
-  category: 'actions' | 'sections' | 'conversations';
+  category: 'actions' | 'conversations';
   title: string;
   subtitle?: string;
+  searchText?: string;
   icon: React.ReactNode;
   action: () => void;
 }
@@ -27,10 +26,6 @@ interface PaletteItem {
 export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   isOpen,
   onClose,
-  onOpenExport,
-  onOpenProfile,
-  isFullscreen = false,
-  onToggleFullscreen,
 }) => {
   const { conversations, activeConversation, selectConversation, startNewChat } = useChat();
   const [query, setQuery] = useState('');
@@ -49,103 +44,36 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   }, [isOpen]);
 
-  // Jump helper for LFA sections
-  const jumpToSection = (sectionId: string) => {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    onClose();
-  };
-
-  // Build all searchable command items
+  // Keep the palette focused: one action (new chat) + searchable chat history
   const allItems = useMemo<PaletteItem[]>(() => {
-    const items: PaletteItem[] = [];
-
-    // Quick Actions
-    items.push({
-      id: 'action-new-chat',
-      category: 'actions',
-      title: 'New Conversation',
-      subtitle: 'Start a fresh program design session',
-      icon: <Plus className="w-4 h-4 text-purple-600" />,
-      action: () => {
-        startNewChat();
-        onClose();
+    const items: PaletteItem[] = [
+      {
+        id: 'action-new-chat',
+        category: 'actions',
+        title: 'New Conversation',
+        subtitle: 'Start a fresh program design session',
+        searchText: 'new conversation new chat start fresh document',
+        icon: <Plus className="w-4 h-4 text-purple-600" />,
+        action: () => {
+          startNewChat();
+          onClose();
+        }
       }
-    });
-
-    if (onOpenExport) {
-      items.push({
-        id: 'action-export',
-        category: 'actions',
-        title: 'Export / Download Deliverable',
-        subtitle: 'Export current design as PDF, DOCX, or Excel',
-        icon: <Download className="w-4 h-4 text-blue-600" />,
-        action: () => {
-          onClose();
-          onOpenExport();
-        }
-      });
-    }
-
-    if (onToggleFullscreen) {
-      items.push({
-        id: 'action-fullscreen',
-        category: 'actions',
-        title: isFullscreen ? 'Exit Fullscreen Preview' : 'Expand Matrix Fullscreen',
-        subtitle: 'Toggle full-width workspace view',
-        icon: isFullscreen ? <Minimize2 className="w-4 h-4 text-emerald-600" /> : <Maximize2 className="w-4 h-4 text-emerald-600" />,
-        action: () => {
-          onToggleFullscreen();
-          onClose();
-        }
-      });
-    }
-
-    if (onOpenProfile) {
-      items.push({
-        id: 'action-profile',
-        category: 'actions',
-        title: 'User Profile & Language Settings',
-        subtitle: 'Adjust language, roles, and preferences',
-        icon: <User className="w-4 h-4 text-amber-600" />,
-        action: () => {
-          onClose();
-          onOpenProfile();
-        }
-      });
-    }
-
-    // Sections
-    const sections = [
-      { id: 'section-challenges', title: 'Jump to Challenges & Core Problem', subtitle: 'Problem diagnosis & root causes', icon: <Target className="w-4 h-4 text-red-500" /> },
-      { id: 'section-impact', title: 'Jump to Impact Lab', subtitle: 'Long-term systemic goal & change vision', icon: <Sparkles className="w-4 h-4 text-purple-500" /> },
-      { id: 'section-interventions', title: 'Jump to Interventions & Scope', subtitle: 'Beneficiaries, geography & methodology', icon: <Sprout className="w-4 h-4 text-emerald-500" /> },
-      { id: 'section-stakeholders', title: 'Jump to Stakeholders & Personas', subtitle: 'Target actors, roles & engagement loops', icon: <Users className="w-4 h-4 text-blue-500" /> },
-      { id: 'section-outcomes', title: 'Jump to Observable Outcomes', subtitle: 'Measurable behavior & policy shifts', icon: <CheckCircle2 className="w-4 h-4 text-purple-600" /> },
-      { id: 'section-activities', title: 'Jump to Activities & Routines', subtitle: 'Key intervention workstreams & actions', icon: <Activity className="w-4 h-4 text-indigo-500" /> },
-      { id: 'section-matrix', title: 'Jump to Logical Framework Matrix', subtitle: 'Unified tabular view with indicators & workstreams', icon: <LayoutGrid className="w-4 h-4 text-purple-700" /> }
     ];
 
-    sections.forEach(s => {
-      items.push({
-        id: `section-${s.id}`,
-        category: 'sections',
-        title: s.title,
-        subtitle: s.subtitle,
-        icon: s.icon,
-        action: () => jumpToSection(s.id)
-      });
-    });
-
-    // Conversations
     conversations.forEach(c => {
+      const lastMessage = c.messages && c.messages.length > 0
+        ? c.messages[c.messages.length - 1]?.text || ''
+        : '';
+      const challenge = c.context?.challenge || '';
       items.push({
         id: `conv-${c.id}`,
         category: 'conversations',
-        title: c.title,
-        subtitle: c.id === activeConversation?.id ? 'Current Active Design' : `Last updated ${new Date(c.updatedAt).toLocaleDateString()}`,
+        title: c.title || 'Untitled design',
+        subtitle: c.id === activeConversation?.id
+          ? 'Currently open'
+          : `Last updated ${new Date(c.updatedAt).toLocaleDateString()}`,
+        searchText: `${c.title || ''} ${challenge} ${lastMessage}`.toLowerCase(),
         icon: <FileText className={`w-4 h-4 ${c.id === activeConversation?.id ? 'text-purple-600 font-semibold' : 'text-gray-400'}`} />,
         action: () => {
           selectConversation(c.id);
@@ -155,15 +83,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     });
 
     return items;
-  }, [conversations, activeConversation, onOpenExport, onOpenProfile, isFullscreen, onToggleFullscreen]);
+  }, [conversations, activeConversation, startNewChat, selectConversation, onClose]);
 
   // Filter items based on query
   const filteredItems = useMemo(() => {
     if (!query.trim()) return allItems;
     const q = query.toLowerCase().trim();
-    return allItems.filter(item => 
-      item.title.toLowerCase().includes(q) || 
-      (item.subtitle && item.subtitle.toLowerCase().includes(q))
+    return allItems.filter(item =>
+      item.title.toLowerCase().includes(q) ||
+      (item.subtitle && item.subtitle.toLowerCase().includes(q)) ||
+      (item.searchText && item.searchText.includes(q))
     );
   }, [allItems, query]);
 
@@ -221,7 +150,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type a command or search designs, sections, actions..."
+            placeholder="Search your conversations, or start a new one..."
             className="flex-1 text-sm bg-transparent border-0 focus:outline-none text-gray-800 placeholder-gray-400 font-normal"
           />
           <div className="flex items-center gap-1.5 shrink-0">
@@ -236,14 +165,22 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           {filteredItems.length === 0 ? (
             <div className="py-12 text-center text-sm text-gray-500">
               <Search className="w-8 h-8 text-gray-300 mx-auto mb-2" />
-              <p className="font-medium text-gray-600">No matching commands or designs found</p>
-              <p className="text-xs text-gray-400 mt-0.5">Try searching for "outcomes", "export", or a design name</p>
+              <p className="font-medium text-gray-600">No conversations match "{query}"</p>
+              <p className="text-xs text-gray-400 mt-0.5">Try a different design name or keyword</p>
             </div>
           ) : (
             <div className="space-y-1">
               {filteredItems.map((item, idx) => {
                 const isSelected = idx === selectedIndex;
+                const showHistoryLabel =
+                  item.category === 'conversations' && filteredItems[idx - 1]?.category !== 'conversations';
                 return (
+                  <React.Fragment key={item.id}>
+                  {showHistoryLabel && (
+                    <div className="px-3.5 pt-2 pb-1 text-[10px] font-sans font-semibold uppercase tracking-wider text-gray-400">
+                      Chat history
+                    </div>
+                  )}
                   <button
                     key={item.id}
                     data-selected={isSelected}
@@ -280,6 +217,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                       )}
                     </div>
                   </button>
+                  </React.Fragment>
                 );
               })}
             </div>

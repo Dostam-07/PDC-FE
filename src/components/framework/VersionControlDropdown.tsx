@@ -112,11 +112,12 @@ export const VersionControlDropdown: React.FC<VersionControlDropdownProps> = ({
   const computeVersionDelta = (curr: LFAVersion, prev?: LFAVersion) => {
     const addedItems: Array<{ kind: string; text: string }> = [];
     const removedItems: Array<{ kind: string; text: string }> = [];
-    if (!prev) return { addedItems, removedItems, modified: false };
+    const changedItems: Array<{ kind: string; from: string; to: string }> = [];
+    if (!prev) return { addedItems, removedItems, changedItems, modified: false };
 
     const currM = curr.matrix;
     const prevM = prev.matrix;
-    if (!currM || !prevM) return { addedItems, removedItems, modified: false };
+    if (!currM || !prevM) return { addedItems, removedItems, changedItems, modified: false };
 
     const diffArrays = (kind: string, prevArr: string[], currArr: string[]) => {
       const setPrev = new Set(prevArr.map(s => s.trim().toLowerCase()));
@@ -142,12 +143,35 @@ export const VersionControlDropdown: React.FC<VersionControlDropdownProps> = ({
     const currInds = (currM.impact?.indicators || '').split('\n').map(s => s.trim()).filter(Boolean);
     diffArrays('Impact Indicator', prevInds, currInds);
 
-    const modified =
-      currM.challengeStatement !== prevM.challengeStatement ||
-      currM.impact?.statement !== prevM.impact?.statement ||
-      currM.goal !== prevM.goal;
+    // Single-value fields are compared as before → after edits so a rewritten statement
+    // is visible in the history instead of looking like "no changes".
+    const changedText = (kind: string, fromRaw?: string, toRaw?: string) => {
+      const from = (fromRaw || '').replace(/\s+/g, ' ').trim();
+      const to = (toRaw || '').replace(/\s+/g, ' ').trim();
+      if (from !== to) changedItems.push({ kind, from, to });
+    };
 
-    return { addedItems, removedItems, modified };
+    changedText('Challenge', prevM.challengeStatement, currM.challengeStatement);
+    changedText('Impact Statement', prevM.impact?.statement, currM.impact?.statement);
+    changedText('Goal', prevM.goal, currM.goal);
+    changedText('Title', prevM.title, currM.title);
+
+    // Outcomes / activities / outputs that kept their slot but were reworded
+    const changedInPlace = (kind: string, prevArr: string[], currArr: string[]) => {
+      const len = Math.min(prevArr.length, currArr.length);
+      for (let i = 0; i < len; i++) {
+        const from = (prevArr[i] || '').replace(/\s+/g, ' ').trim();
+        const to = (currArr[i] || '').replace(/\s+/g, ' ').trim();
+        if (from !== to) changedItems.push({ kind, from, to });
+      }
+    };
+    changedInPlace('Outcome', (prevM.outcomes || []).map(o => o.statement), (currM.outcomes || []).map(o => o.statement));
+    changedInPlace('Activity', (prevM.activities || []).map(a => a.description), (currM.activities || []).map(a => a.description));
+    changedInPlace('Output', (prevM.outputs || []).map(o => o.statement), (currM.outputs || []).map(o => o.statement));
+
+    const modified = changedItems.length > 0;
+
+    return { addedItems, removedItems, changedItems, modified };
   };
 
   return (
@@ -361,7 +385,7 @@ export const VersionControlDropdown: React.FC<VersionControlDropdownProps> = ({
                     </p>
 
                     {/* Exact Added & Removed Items List */}
-                    {!isBaseline && (delta.addedItems.length > 0 || delta.removedItems.length > 0 || delta.modified) && (
+                    {!isBaseline && (delta.addedItems.length > 0 || delta.removedItems.length > 0 || delta.changedItems.length > 0 || delta.modified) && (
                       <div className="mb-2 space-y-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {delta.addedItems.length > 0 && (
@@ -374,15 +398,20 @@ export const VersionControlDropdown: React.FC<VersionControlDropdownProps> = ({
                               -{delta.removedItems.length} removed
                             </span>
                           )}
-                          {delta.addedItems.length === 0 && delta.removedItems.length === 0 && delta.modified && (
+                          {delta.changedItems.length > 0 && (
+                            <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded">
+                              ~{delta.changedItems.length} edited
+                            </span>
+                          )}
+                          {delta.addedItems.length === 0 && delta.removedItems.length === 0 && delta.changedItems.length === 0 && delta.modified && (
                             <span className="text-[10px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded">
                               Text edited
                             </span>
                           )}
                         </div>
 
-                        {(delta.addedItems.length > 0 || delta.removedItems.length > 0) && (
-                          <div className="bg-white/80 border border-gray-200/80 rounded-md p-1.5 space-y-1 max-h-28 overflow-y-auto">
+                        {(delta.addedItems.length > 0 || delta.removedItems.length > 0 || delta.changedItems.length > 0) && (
+                          <div className="bg-white/80 border border-gray-200/80 rounded-md p-1.5 space-y-1 max-h-40 overflow-y-auto">
                             {delta.addedItems.map((item, aIdx) => (
                               <div key={`add-${aIdx}`} className="text-[10.5px] text-emerald-800 flex items-start gap-1 leading-snug">
                                 <span className="font-bold text-emerald-600 shrink-0">+</span>
@@ -396,6 +425,17 @@ export const VersionControlDropdown: React.FC<VersionControlDropdownProps> = ({
                                 <span className="font-bold text-rose-600 shrink-0">−</span>
                                 <span className="break-words line-through decoration-rose-400/70">
                                   <span className="font-semibold">{item.kind}:</span> {item.text}
+                                </span>
+                              </div>
+                            ))}
+                            {delta.changedItems.map((item, cIdx) => (
+                              <div key={`chg-${cIdx}`} className="text-[10.5px] text-gray-700 flex items-start gap-1 leading-snug">
+                                <span className="font-bold text-blue-600 shrink-0">~</span>
+                                <span className="break-words">
+                                  <span className="font-semibold">{item.kind}:</span>{' '}
+                                  <span className="text-rose-700/80 line-through decoration-rose-300/70">{item.from || '(empty)'}</span>
+                                  <span className="text-gray-400"> → </span>
+                                  <span className="text-emerald-800">{item.to || '(empty)'}</span>
                                 </span>
                               </div>
                             ))}

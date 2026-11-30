@@ -30,6 +30,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     activeConversation, 
     selectConversation, 
     startNewChat, 
+    creatingNewChat,
     deleteConversation, 
     renameConversation, 
     resetAllExamples 
@@ -108,7 +109,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={handleStartNew}
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-purple-700 bg-purple-50 hover:bg-purple-100/80 transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95"
+              disabled={creatingNewChat}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-purple-700 bg-purple-50 hover:bg-purple-100/80 transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 disabled:opacity-60 disabled:cursor-wait"
               title="New Conversation"
             >
               <Plus className="w-4 h-4 stroke-[2.4]" />
@@ -254,10 +256,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="p-3 pt-3 lg:pt-3.5 pb-2 space-y-2">
           <button
             onClick={handleStartNew}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-[13.5px] font-semibold transition-all shadow-xs hover:shadow active:scale-[0.98] cursor-pointer"
+            disabled={creatingNewChat}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-[13.5px] font-semibold transition-all shadow-xs hover:shadow active:scale-[0.98] cursor-pointer disabled:opacity-70 disabled:cursor-wait"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>New Conversation</span>
+            <span>{creatingNewChat ? 'Creating…' : 'New Conversation'}</span>
           </button>
 
           {/* Search / Filter Input - Always accessible */}

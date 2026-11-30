@@ -26,7 +26,7 @@ export const DIRECTIONAL_PROMPT_PRESETS = [
 
 // Helper to generate 3 realistic contextual variations based on user prompt & original text
 export function generateBlockVariants(
-  blockType: 'outcome_statement' | 'outcome_indicator' | 'outcome_mov' | 'activity_description' | 'activity_metric' | 'output' | 'challenge' | 'impact',
+  blockType: 'outcome_statement' | 'outcome_indicator' | 'outcome_mov' | 'activity_description' | 'activity_metric' | 'output' | 'output_indicator' | 'challenge' | 'impact',
   currentText: string,
   prompt?: string
 ): [string, string, string] {
@@ -113,6 +113,14 @@ export function generateBlockVariants(
   }
 
   // Generic fallback
+  if (blockType === 'output_indicator') {
+    return [
+      `Number of targeted schools with printed deliverables, registers and verification evidence in active use by endline`,
+      `% of targeted schools submitting complete monthly delivery and review records (≥90% compliance)`,
+      `Number of verified deliverable units produced and distributed against the annual work plan milestone`
+    ];
+  }
+
   return [
     `${currentText} (Enhanced with evidence-based pedagogical benchmarks)`,
     `Streamlined variant: ${currentText} optimized for rapid statewide cluster scaling`,

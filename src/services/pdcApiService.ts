@@ -2,6 +2,8 @@ import { Conversation, ChatMessage, SourceCitation } from '../types/chat';
 import { LFAMatrix } from '../types/lfa';
 import { getDefaultSources } from '../utils/sourceCitations';
 import { findStakeholderDef } from '../utils/conversationRefinement';
+import { deriveOutputIndicator } from '../utils/outputIndicators';
+import { detectStateInText } from '../utils/contextProbing';
 
 const ACTOR_STORAGE_KEY = 'pdc.actor.v1';
 
@@ -336,6 +338,8 @@ class PdcApiService {
     const title = draft.title?.value || challengeStatement || 'Education Programme Framework';
     const impactStatement = draft.impacts?.[0]?.statement?.value || '';
     const impactIndicator = draft.impacts?.[0]?.indicators?.[0]?.text?.value || '';
+    // State used to ground derived output indicators (e.g. "Rajasthan")
+    const stateLabel = detectStateInText(challengeStatement || title || '') || 'target';
 
     // Map stakeholders to personas (NO "Primary Actors" tag!)
     const personas = (draft.stakeholders || []).map((s) => ({
@@ -369,6 +373,8 @@ class PdcApiService {
         outputs.push({
           id: `out-${idx + 1}`,
           statement: out.output.statement.value,
+          indicator: deriveOutputIndicator(out.output.statement.value, stateLabel, 'schools'),
+          meansOfVerification: 'Delivery receipts, school visit logs & programme dashboard records',
         });
       }
     });
@@ -405,7 +411,9 @@ class PdcApiService {
         const opStmt = def?.outputStmt || `Monitoring logs, session attendance records, and review meeting registers for ${role} verified.`;
         outputs.push({
           id: `synth-out-${idx + 1}`,
-          statement: opStmt
+          statement: opStmt,
+          indicator: deriveOutputIndicator(opStmt, stateLabel, 'schools'),
+          meansOfVerification: 'Supervisory visit registers & monthly review packs',
         });
       }
     });

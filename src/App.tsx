@@ -15,6 +15,8 @@ import { ExportModal } from './components/lfa/ExportModal';
 import { CommandPaletteModal } from './components/search/CommandPaletteModal';
 import { SourcePanel } from './components/chat/SourcePanel';
 import { FeedbackModal } from './components/common/FeedbackModal';
+import { Toast } from './components/common/Toast';
+import { ensureOutputIndicators, deriveOutputIndicator } from './utils/outputIndicators';
 
 const MainAppContent: React.FC = () => {
   const { user, loading } = useAuth();
@@ -28,6 +30,8 @@ const MainAppContent: React.FC = () => {
     setSelectedCitationNum,
     feedbackModalMessageId,
     setFeedbackModalMessageId,
+    notice,
+    setNotice,
   } = useChat();
 
   // Indic Line-Height Guard (Pillar 4 Quick Win)
@@ -222,9 +226,12 @@ const MainAppContent: React.FC = () => {
 
         const hasOp = outputs.some(o => o.statement?.toLowerCase().includes(role.toLowerCase()));
         if (!hasOp) {
+          const opStatement = `Review registers and logs for ${role} verified.`;
           outputs.push({
             id: `synth-out-${idx + 1}-${role.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-            statement: `Review registers and logs for ${role} verified.`
+            statement: opStatement,
+            indicator: deriveOutputIndicator(opStatement, activeConversation?.context?.detectedState, 'schools'),
+            meansOfVerification: 'Supervisory visit registers & monthly review packs'
           });
         }
       });
@@ -233,8 +240,9 @@ const MainAppContent: React.FC = () => {
       mat.activities = activities;
       mat.outputs = outputs;
     }
-    return mat;
-  }, [rawLatestMatrix, activeConversation?.context?.stakeholders]);
+    // Guarantee every deliverable carries a measurable output indicator
+    return ensureOutputIndicators(mat, activeConversation?.context?.detectedState, 'schools');
+  }, [rawLatestMatrix, activeConversation?.context?.stakeholders, activeConversation?.context?.detectedState]);
 
   // Completion calculation across 7 PDC core sections
   const backendState = activeConversation?.context?.backendState;
@@ -438,6 +446,9 @@ const MainAppContent: React.FC = () => {
           onClose={() => setFeedbackModalMessageId(null)}
         />
       )}
+
+      {/* Global, short-lived notices (e.g. "you are already on a new document") */}
+      {notice && <Toast message={notice} onClose={() => setNotice(null)} />}
     </div>
   );
 };

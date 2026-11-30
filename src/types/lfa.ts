@@ -8,6 +8,8 @@ export interface LFAOutcome {
 export interface LFAOutput {
   id: string;
   statement: string;
+  indicator?: string;
+  meansOfVerification?: string;
 }
 
 export interface LFAActivity {

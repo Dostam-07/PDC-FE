@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Edit3, Download, RefreshCw, Layers, CheckCircle2, ShieldAlert, Users, Target, FileText } from 'lucide-react';
 import { LFAMatrix } from '../../types/lfa';
+import { getOutputIndicator } from '../../utils/outputIndicators';
 import { SectionEditorModal } from './SectionEditorModal';
 import { ExportModal } from './ExportModal';
 import { useChat } from '../../context/ChatContext';
@@ -103,8 +104,11 @@ export const LFAMatrixView: React.FC<LFAMatrixViewProps> = ({ matrix }) => {
             </h4>
             <div className="space-y-2.5">
               {(matrix.outputs || []).map((op, idx) => (
-                <div key={op.id || idx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-200">
-                  {op.statement}
+                <div key={op.id || idx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-200 space-y-1">
+                  <div>{op.statement}</div>
+                  <div className="text-[11px] text-teal-300 font-mono italic">
+                    Output indicator: {getOutputIndicator(op, undefined, 'schools')}
+                  </div>
                 </div>
               ))}
             </div>

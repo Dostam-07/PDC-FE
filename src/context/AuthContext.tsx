@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserProfile } from '../types/user';
+import { normalizeLanguage } from '../utils/i18n';
 
 const USER_STORAGE_KEY = 'pdc_user_profile_v1';
 
@@ -33,7 +34,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const saved = localStorage.getItem(USER_STORAGE_KEY);
       if (saved) {
-        setUser(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        // Migrate retired / unknown language codes (e.g. "Hinglish") to English
+        const migrated: UserProfile = { ...parsed, language: normalizeLanguage(parsed?.language) };
+        setUser(migrated);
+        if (migrated.language !== parsed?.language) {
+          localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(migrated));
+        }
       } else {
         setUser(DEFAULT_USER);
         localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(DEFAULT_USER));

@@ -21,6 +21,7 @@ import { findStakeholderDef } from '../../utils/conversationRefinement';
 import { generateSmartChatName, cleanTruncatedTitle } from '../../utils/chatNaming';
 import { useAuth } from '../../context/AuthContext';
 import { getLocalizedText } from '../../utils/i18n';
+import { deriveOutputIndicator, getOutputIndicator } from '../../utils/outputIndicators';
 
 interface LogicalFrameworkPanelProps {
   matrix?: LFAMatrix | null;
@@ -50,7 +51,8 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
     setPreviewVersionId,
     showDiffAnnotations,
     highlightedRowId,
-    setHighlightedRowId
+    setHighlightedRowId,
+    requestImpactIndicators
   } = useChat();
   const { user } = useAuth();
   const currentLang = user?.language || 'English';
@@ -69,13 +71,12 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
   const [internalActiveAnchor, setInternalActiveAnchor] = useState('section-challenges');
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isLfaExpanded, setIsLfaExpanded] = useState(false);
   const [isOutcomeSelectorOpen, setIsOutcomeSelectorOpen] = useState(false);
   const [isStakeholderSelectorOpen, setIsStakeholderSelectorOpen] = useState(false);
   const [isActivitySelectorOpen, setIsActivitySelectorOpen] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
   const [isGeneratingActivities, setIsGeneratingActivities] = useState(false);
-  const [isOtherStatePopupOpen, setIsOtherStatePopupOpen] = useState(false);
-  const [customStateInput, setCustomStateInput] = useState('');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // 8 Core Sections Order State (synced with Drag & Drop and LocalStorage)
@@ -339,7 +340,7 @@ Indicators: ${matrix?.impact?.indicators || 'N/A'}
 ${(matrix?.outcomes || []).map((o, i) => `${i + 1}. ${o.statement}\n   Indicator: ${o.indicator}\n   MoV: ${o.meansOfVerification}`).join('\n\n')}
 
 ## Outputs
-${(matrix?.outputs || []).map((op, i) => `• ${op.statement}`).join('\n')}
+${(matrix?.outputs || []).map((op, i) => `${i + 1}. ${op.statement}\n   Indicator: ${getOutputIndicator(op, conversationContext?.detectedState, 'schools')}${op.meansOfVerification ? `\n   MoV: ${op.meansOfVerification}` : ''}`).join('\n\n')}
 
 ## Inputs & Resources
 ${(matrix?.resources || []).join(', ')}
@@ -357,8 +358,6 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
   // Renderers for the 8 Core PDC Sections (supporting dynamic drag & drop order with dynamic index)
   const renderChallengesSection = (sectionIndex: number) => {
     const challengeVal = displayMatrix?.challengeStatement || conversationContext?.challenge || '';
-    const detectedState = detectStateInText(challengeVal) || conversationContext?.detectedState || null;
-    const isStateGrounded = Boolean(detectedState);
 
     return (
       <div 
@@ -379,16 +378,6 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
             <Sprout className="w-3.5 h-3.5 text-purple-600 shrink-0" />
             <span>{sectionIndex + 1}. {getLocalizedText('section.challenges', currentLang)}</span>
           </div>
-          {hasChallenges && isStateGrounded && (
-            <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 font-medium flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Grounded in {detectedState}
-            </span>
-          )}
-          {hasChallenges && !isStateGrounded && (
-            <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 font-medium flex items-center gap-1 animate-pulse">
-              <AlertCircle className="w-3 h-3 text-amber-600" /> Needs State Grounding
-            </span>
-          )}
         </div>
 
         <div className="mt-1.5">
@@ -411,178 +400,11 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                 textClassName="font-serif text-gray-800 text-[15px] leading-relaxed"
                 multiline
                 label="Challenge Statement"
+                // A given challenge is final: no edits, no AI regeneration
+                allowRegenerate={false}
+                readOnly
               />
 
-              {!isStateGrounded && (
-                <div className="mt-2 p-2.5 bg-amber-50/90 border border-amber-200/90 rounded-xl space-y-1.5 relative">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900">
-                    <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span>State / Geography missing — Ground this challenge to a State:</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1 pt-0.5 items-center">
-                    {['Punjab', 'Rajasthan', 'Bihar', 'Uttar Pradesh', 'Maharashtra', 'Karnataka', 'Madhya Pradesh'].map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => {
-                          const current = challengeVal.trim().replace(/[.]+$/, '');
-                          const updated = `${current} across primary schools in ${st}.`;
-                          if (!isPreviewMode && matrix) {
-                            updateLFAMatrix({ ...matrix, challengeStatement: updated }, `Grounded challenge to ${st}`);
-                          }
-                          if (onSelectPrompt) {
-                            onSelectPrompt(`In ${st}`);
-                          } else {
-                            sendMessage(`In ${st}`);
-                          }
-                        }}
-                        className="px-2.5 py-0.5 bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 rounded-md text-[11px] font-medium transition-all cursor-pointer shadow-2xs hover:scale-105 active:scale-95"
-                      >
-                        + {st}
-                      </button>
-                    ))}
-
-                    {/* Others Button */}
-                    <button
-                      type="button"
-                      onClick={() => setIsOtherStatePopupOpen(prev => !prev)}
-                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer shadow-2xs hover:scale-105 active:scale-95 flex items-center gap-1 ${
-                        isOtherStatePopupOpen
-                          ? 'bg-amber-200 text-amber-950 border border-amber-500 ring-2 ring-amber-400/40'
-                          : 'bg-amber-100/90 hover:bg-amber-200 text-amber-950 border border-amber-400'
-                      }`}
-                    >
-                      <span>+ Others</span>
-                    </button>
-                  </div>
-
-                  {/* Pop-up dialog to specify any custom State / Territory */}
-                  {isOtherStatePopupOpen && (
-                    <div className="mt-2 p-3 bg-white border border-amber-300/90 rounded-xl shadow-lg space-y-2.5 animate-fade-in z-20">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-gray-900">
-                          <MapPin className="w-3.5 h-3.5 text-amber-600" />
-                          <span>Specify Your Target State or Geography</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsOtherStatePopupOpen(false);
-                            setCustomStateInput('');
-                          }}
-                          className="p-1 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
-                          title="Close"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      {/* Custom State Input Bar */}
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={customStateInput}
-                          onChange={(e) => setCustomStateInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && customStateInput.trim()) {
-                              e.preventDefault();
-                              const selectedSt = customStateInput.trim();
-                              const current = challengeVal.trim().replace(/[.]+$/, '');
-                              const updated = `${current} across primary schools in ${selectedSt}.`;
-                              if (!isPreviewMode && matrix) {
-                                updateLFAMatrix({ ...matrix, challengeStatement: updated }, `Grounded challenge to ${selectedSt}`);
-                              }
-                              if (onSelectPrompt) {
-                                onSelectPrompt(`In ${selectedSt}`);
-                              } else {
-                                sendMessage(`In ${selectedSt}`);
-                              }
-                              setIsOtherStatePopupOpen(false);
-                              setCustomStateInput('');
-                            }
-                          }}
-                          placeholder="Type any State, UT or district (e.g., Odisha, Assam, Delhi)..."
-                          autoFocus
-                          className="flex-1 px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 bg-gray-50/50"
-                        />
-                        <button
-                          type="button"
-                          disabled={!customStateInput.trim()}
-                          onClick={() => {
-                            if (customStateInput.trim()) {
-                              const selectedSt = customStateInput.trim();
-                              const current = challengeVal.trim().replace(/[.]+$/, '');
-                              const updated = `${current} across primary schools in ${selectedSt}.`;
-                              if (!isPreviewMode && matrix) {
-                                updateLFAMatrix({ ...matrix, challengeStatement: updated }, `Grounded challenge to ${selectedSt}`);
-                              }
-                              if (onSelectPrompt) {
-                                onSelectPrompt(`In ${selectedSt}`);
-                              } else {
-                                sendMessage(`In ${selectedSt}`);
-                              }
-                              setIsOtherStatePopupOpen(false);
-                              setCustomStateInput('');
-                            }
-                          }}
-                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-2xs transition-all cursor-pointer shrink-0"
-                        >
-                          Apply State
-                        </button>
-                      </div>
-
-                      {/* Quick Choice Pills for Other States & UTs */}
-                      <div className="space-y-1 pt-1 border-t border-gray-100">
-                        <span className="text-[10px] font-medium text-gray-400 uppercase tracking-wider block">
-                          Or quick-select from other Indian States / UTs:
-                        </span>
-                        <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto pr-1">
-                          {[
-                            'Assam',
-                            'Delhi (NCR)',
-                            'Gujarat',
-                            'Haryana',
-                            'Himachal Pradesh',
-                            'Jharkhand',
-                            'Kerala',
-                            'Odisha',
-                            'Tamil Nadu',
-                            'Telangana',
-                            'Uttarakhand',
-                            'West Bengal',
-                            'Jammu & Kashmir',
-                            'Andhra Pradesh',
-                            'Chhattisgarh',
-                            'National / Pan-India',
-                          ].map((st) => (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => {
-                                const current = challengeVal.trim().replace(/[.]+$/, '');
-                                const updated = `${current} across primary schools in ${st}.`;
-                                if (!isPreviewMode && matrix) {
-                                  updateLFAMatrix({ ...matrix, challengeStatement: updated }, `Grounded challenge to ${st}`);
-                                }
-                                if (onSelectPrompt) {
-                                  onSelectPrompt(`In ${st}`);
-                                } else {
-                                  sendMessage(`In ${st}`);
-                                }
-                                setIsOtherStatePopupOpen(false);
-                                setCustomStateInput('');
-                              }}
-                              className="px-2 py-0.5 bg-gray-50 hover:bg-amber-100 hover:text-amber-950 hover:border-amber-300 text-gray-700 border border-gray-200 rounded text-[10.5px] font-medium transition-colors cursor-pointer"
-                            >
-                              + {st}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           ) : (
             <span className="font-serif text-gray-600 text-[17px] font-normal">Not written yet.</span>
@@ -603,7 +425,11 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
       }`}
     >
       <div className={`absolute -left-[24px] top-3.5 w-2.5 h-2.5 rounded-full border transition-colors ${
-        hasImpact ? 'border-emerald-600 bg-emerald-600' : 'border-gray-400 bg-white'
+        hasImpact
+          ? (displayMatrix?.impact?.indicators && displayMatrix.impact.indicators.trim() !== ''
+              ? 'border-emerald-600 bg-emerald-600'
+              : 'border-rose-500 bg-rose-500 animate-pulse')
+          : 'border-gray-400 bg-white'
       }`} />
 
       <div className="flex items-center justify-between">
@@ -611,11 +437,6 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
           <Target className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
           <span>{sectionIndex + 1}. {getLocalizedText('section.impact', currentLang)}</span>
         </div>
-        {hasImpact && (
-          <span className="text-[10px] text-emerald-600 font-medium flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3" /> Target Set
-          </span>
-        )}
       </div>
 
       <div className="mt-1.5">
@@ -631,21 +452,79 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                 .join('\n')}
               onChange={(newVal, isRestore) => {
                 if (!isPreviewMode && matrix) {
+                  const normalize = (v: string) =>
+                    v
+                      .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
+                      .map(s => s.trim())
+                      .filter(Boolean);
+                  const previousStatements = normalize(matrix.impact?.statement || '');
+                  const nextStatements = normalize(newVal);
+                  const statementChanged =
+                    previousStatements.join('\n').toLowerCase() !== nextStatements.join('\n').toLowerCase();
+
                   updateLFAMatrix(
                     {
                       ...matrix,
                       impact: { ...matrix.impact, statement: newVal }
                     },
-                    isRestore ? 'Restored Impact Statement' : undefined,
-                    true,
+                    isRestore ? 'Restored Impact Statement' : 'Impact statement updated',
+                    // When the statement changed we immediately ask for fresh impact
+                    // indicators, so the chat confirmation note would be noise.
+                    isRestore || !statementChanged,
                     isRestore
                   );
+
+                  // Impact statement added / edited / regenerated:
+                  // previously selected indicators no longer describe it, so clear them
+                  // and ask the user to pick indicators that match the new statement.
+                  if (!isRestore && statementChanged && nextStatements.length > 0) {
+                    requestImpactIndicators(nextStatements, { resetIndicators: true });
+                  }
                 }
               }}
               textClassName="font-serif text-gray-800 text-[15px] leading-relaxed whitespace-pre-line space-y-1.5"
               multiline
               label="Impact Statement"
             />
+
+            {/* Manual trigger: pick / re-pick the impact indicators for this statement */}
+            {!isPreviewMode && matrix && (() => {
+              const hasIndicatorText = !!(displayMatrix.impact?.indicators && displayMatrix.impact.indicators.trim() !== '');
+              // Indicators are pending when the statement exists but no indicators verify it yet
+              // (e.g. right after the impact statement was added or changed)
+              const indicatorsPending = !hasIndicatorText;
+              return (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const statements = (displayMatrix.impact?.statement || '')
+                      .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
+                      .map(s => s.trim())
+                      .filter(Boolean);
+                    requestImpactIndicators(statements, { resetIndicators: indicatorsPending });
+                  }}
+                  className={
+                    indicatorsPending
+                      ? 'inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10.5px] font-semibold transition-colors cursor-pointer animate-pulse'
+                      : 'inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold transition-colors cursor-pointer'
+                  }
+                  title={
+                    indicatorsPending
+                      ? 'The impact statement has no verified indicators yet. Select them now.'
+                      : 'Choose the measurable indicators that verify this intended impact'
+                  }
+                >
+                  {indicatorsPending ? <AlertCircle className="w-3 h-3" /> : <Target className="w-3 h-3" />}
+                  <span>
+                    {indicatorsPending
+                      ? 'Impact indicators needed - select them'
+                      : 'Re-select impact indicators'}
+                  </span>
+                </button>
+              </div>
+              );
+            })()}
 
             {/* Selected Impact Indicators (shown cleanly once chosen via Done) */}
             {displayMatrix.impact.indicators && displayMatrix.impact.indicators.trim() !== '' && (() => {
@@ -1322,7 +1201,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                     }`}
                   >
                     <Box className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                    <div className="flex-1 min-w-0">
+                    <div className="flex-1 min-w-0 space-y-1.5">
                       <EditableBlock
                         id={`output-${idx}`}
                         blockType="output"
@@ -1330,10 +1209,19 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                         onChange={(newVal, isRestore) => {
                           if (isPreviewMode || !matrix) return;
                           const updated = [...matrix.outputs];
-                          updated[idx] = { ...updated[idx], statement: newVal };
+                          const statementChanged = newVal.trim() !== (updated[idx].statement || '').trim();
+                          updated[idx] = {
+                            ...updated[idx],
+                            statement: newVal,
+                            // A changed deliverable needs a matching measurable indicator
+                            indicator:
+                              statementChanged && !isRestore
+                                ? deriveOutputIndicator(newVal, conversationContext?.detectedState, 'schools')
+                                : updated[idx].indicator,
+                          };
                           updateLFAMatrix(
                             { ...matrix, outputs: updated },
-                            isRestore ? `Restored Output ${idx + 1}` : undefined,
+                            isRestore ? `Restored Output ${idx + 1}` : `Updated Output ${idx + 1}`,
                             true,
                             isRestore
                           );
@@ -1341,6 +1229,36 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                         textClassName="leading-snug text-xs text-gray-700"
                         label={`Output ${idx + 1}`}
                       />
+
+                      {/* Output Indicator (measurable verification of the deliverable) */}
+                      <div className="pt-1.5 border-t border-gray-200/80 flex items-start gap-1.5">
+                        <CheckCircle2 className="w-3 h-3 text-teal-600 shrink-0 mt-0.5" />
+                        <div className="flex-1 min-w-0">
+                          <span className="text-[9.5px] font-semibold uppercase tracking-wider text-teal-700 block mb-0.5">
+                            Output Indicator
+                          </span>
+                          <EditableBlock
+                            id={`output-indicator-${idx}`}
+                            blockType="output_indicator"
+                            value={getOutputIndicator(op, conversationContext?.detectedState, 'schools')}
+                            onChange={(newVal, isRestore) => {
+                              if (isPreviewMode || !matrix) return;
+                              const updated = [...matrix.outputs];
+                              updated[idx] = { ...updated[idx], indicator: newVal };
+                              updateLFAMatrix(
+                                { ...matrix, outputs: updated },
+                                isRestore
+                                  ? `Restored Output ${idx + 1} Indicator`
+                                  : `Updated Output ${idx + 1} Indicator: "${newVal}"`,
+                                true,
+                                isRestore
+                              );
+                            }}
+                            textClassName="leading-snug text-[11px] text-teal-900"
+                            label={`Output ${idx + 1} Indicator`}
+                          />
+                        </div>
+                      </div>
                     </div>
                     {isRemovedInLatest ? (
                       <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-rose-100 text-rose-700 border border-rose-200 shrink-0">
@@ -1423,9 +1341,20 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
           <LayoutGrid className="w-3.5 h-3.5 text-purple-600 shrink-0" />
           <span>{sectionIndex + 1}. {getLocalizedText('section.yourLfa', currentLang)}</span>
         </div>
-        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-100 text-purple-700 border border-purple-200">
-          Core Deliverable
-        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setIsLfaExpanded(true)}
+            title="Open the full-width LFA table"
+            className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-white text-purple-700 border border-purple-200 hover:bg-purple-50 transition-colors"
+          >
+            <Maximize2 className="w-3 h-3" />
+            Expand
+          </button>
+          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-100 text-purple-700 border border-purple-200">
+            Core Deliverable
+          </span>
+        </div>
       </div>
 
       <div className="mt-2.5">
@@ -1654,6 +1583,32 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
           <OutcomeSelectorModal matrix={(displayMatrix || matrix)!} isOpen={isOutcomeSelectorOpen} onClose={() => setIsOutcomeSelectorOpen(false)} />
           <StakeholderSelectorModal matrix={(displayMatrix || matrix)!} isOpen={isStakeholderSelectorOpen} onClose={() => setIsStakeholderSelectorOpen(false)} />
           <ActivitySelectorModal matrix={(displayMatrix || matrix)!} isOpen={isActivitySelectorOpen} onClose={() => setIsActivitySelectorOpen(false)} />
+
+          {/* Full-width LFA table: shows all 9 columns (Outputs & Output Indicators included) without sideways hunting */}
+          {isLfaExpanded && (
+            <div className="fixed inset-0 z-[120] flex flex-col bg-slate-900/60 backdrop-blur-sm p-3 sm:p-6">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-white text-[13px] font-semibold tracking-wide">
+                  Logical Framework Matrix — Impact, Outcomes, Outputs, Activities &amp; Inputs
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsLfaExpanded(false)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white text-slate-800 hover:bg-slate-100 transition-colors"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  Close
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-auto rounded-xl bg-white p-2">
+                <LFATableGrid
+                  matrix={(displayMatrix || matrix)!}
+                  onEdit={() => setIsEditOpen(true)}
+                  highlightedRowId={highlightedRowId || undefined}
+                />
+              </div>
+            </div>
+          )}
         </>
       )}
 

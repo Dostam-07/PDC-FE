@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, FileSpreadsheet, X, Check, ArrowDownToLine, ShieldCheck } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { LFAMatrix } from '../../types/lfa';
+import { getOutputIndicator } from '../../utils/outputIndicators';
 
 interface ExportModalProps {
   matrix: LFAMatrix;
@@ -56,8 +57,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ matrix, isOpen, onClos
           ...(matrix.outputs || []).map((op, idx) => [
             `3. Output ${idx + 1}`,
             op.statement,
-            '100% distribution & training completion targets',
-            'Training logs, delivery receipts & platform dashboards',
+            getOutputIndicator(op, undefined, 'schools'),
+            op.meansOfVerification || 'Delivery receipts, school visit logs & programme dashboards',
             'Vendor delivery timelines adhere to scheduled dates',
           ]),
           ...(matrix.activities || []).map((act, idx) => [

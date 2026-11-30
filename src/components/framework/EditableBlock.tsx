@@ -8,13 +8,17 @@ import { DIRECTIONAL_PROMPT_PRESETS, generateBlockVariants } from '../../utils/b
 
 interface EditableBlockProps {
   id: string;
-  blockType: 'outcome_statement' | 'outcome_indicator' | 'outcome_mov' | 'activity_description' | 'activity_metric' | 'output' | 'challenge' | 'impact';
+  blockType: 'outcome_statement' | 'outcome_indicator' | 'outcome_mov' | 'activity_description' | 'activity_metric' | 'output' | 'output_indicator' | 'challenge' | 'impact';
   value: string;
   onChange: (newValue: string, isRestore?: boolean) => void;
   className?: string;
   textClassName?: string;
   multiline?: boolean;
   label?: string;
+  /** Challenges are authored once by the user and are never AI-regenerated. */
+  allowRegenerate?: boolean;
+  /** Locked content: no edit, no regenerate (e.g. a challenge that was already given). */
+  readOnly?: boolean;
 }
 
 interface BlockHistoryItem {
@@ -32,7 +36,9 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
   className = '',
   textClassName = '',
   multiline = false,
-  label
+  label,
+  allowRegenerate = true,
+  readOnly = false
 }) => {
   // Editing state
   const [isEditing, setIsEditing] = useState(false);
@@ -198,14 +204,15 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
           
           {/* Text display with click-to-edit capability */}
           <div 
-            onClick={() => setIsEditing(true)}
-            className={`cursor-text rounded hover:bg-purple-50/50 transition-colors py-0.5 px-1 -mx-1 whitespace-pre-line group-hover/editable:outline group-hover/editable:outline-1 group-hover/editable:outline-purple-200 ${textClassName}`}
-            title="Click to edit directly in-place"
+            onClick={() => { if (!readOnly) setIsEditing(true); }}
+            className={`${readOnly ? 'cursor-default' : 'cursor-text rounded hover:bg-purple-50/50 transition-colors'} py-0.5 px-1 -mx-1 whitespace-pre-line ${readOnly ? '' : 'group-hover/editable:outline group-hover/editable:outline-1 group-hover/editable:outline-purple-200'} ${textClassName}`}
+            title={readOnly ? 'This statement is locked once submitted' : 'Click to edit directly in-place'}
           >
             {value}
           </div>
 
           {/* Hover Floating Action Bar: Regenerate Pen Icon + Edit Icon + History/Undo Button */}
+          {!readOnly && (
           <div className="absolute -top-3 right-0 opacity-0 group-hover/editable:opacity-100 transition-opacity flex items-center gap-1 z-20 bg-white/95 backdrop-blur-xs border border-purple-200/90 rounded-full px-1.5 py-0.5 shadow-xs">
             
             {/* Direct Edit Button */}
@@ -220,7 +227,8 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
               <Edit2 className="w-3 h-3" />
             </button>
 
-            {/* Regenerate Action (RotateCcw / Refresh Icon) */}
+            {/* Regenerate Action (RotateCcw / Refresh Icon) — hidden for authored-once blocks like the challenge */}
+            {allowRegenerate && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -246,6 +254,7 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
               <RotateCcw className="w-3 h-3 text-purple-600" />
               <span>Regenerate</span>
             </button>
+            )}
 
             {/* Granular Undo / History Icon (if history exists) */}
             {history.length > 0 && (
@@ -261,12 +270,13 @@ export const EditableBlock: React.FC<EditableBlockProps> = ({
               </button>
             )}
           </div>
+          )}
 
         </div>
       )}
 
       {/* 3. Regenerate & Custom Directional Prompt Floating Popover (Portaled so parent overflow-hidden never clips it) */}
-      {isRegenerating && typeof document !== 'undefined' && createPortal(
+      {allowRegenerate && isRegenerating && typeof document !== 'undefined' && createPortal(
         <div
           style={{ top: `${popoverPos.top}px`, left: `${popoverPos.left}px`, width: `${popoverPos.width}px` }}
           className="fixed z-50 bg-white border border-purple-200/90 rounded-2xl shadow-2xl p-3.5 text-xs font-sans space-y-3 animate-fade-in max-h-[calc(100vh-24px)] overflow-y-auto"

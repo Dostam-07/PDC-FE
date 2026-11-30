@@ -1,4 +1,6 @@
 import { LFAMatrix, LFAPersona, LFAOutcome, LFAActivity, LFAOutput } from '../types/lfa';
+import { deriveOutputIndicator } from './outputIndicators';
+import { detectStateInText } from './contextProbing';
 
 export interface RefinementResult {
   updatedMatrix: LFAMatrix;
@@ -218,6 +220,8 @@ export function handleConversationalRefinement(
 ): RefinementResult {
   const lower = userText.toLowerCase().trim();
   const matrix: LFAMatrix = JSON.parse(JSON.stringify(currentMatrix));
+  const stateLabel =
+    detectStateInText(matrix.challengeStatement || matrix.title || userText) || 'target';
 
   if (!matrix.personas) matrix.personas = [];
   if (!matrix.outcomes) matrix.outcomes = [];
@@ -435,7 +439,9 @@ export function handleConversationalRefinement(
         // Add aligned output
         const newOutput: LFAOutput = {
           id: `out-${addDef.shortKey}-${Date.now()}`,
-          statement: addDef.outputStmt
+          statement: addDef.outputStmt,
+          indicator: deriveOutputIndicator(addDef.outputStmt, stateLabel, 'schools'),
+          meansOfVerification: 'Delivery receipts, school visit logs & programme dashboard records'
         };
         matrix.outputs.push(newOutput);
 

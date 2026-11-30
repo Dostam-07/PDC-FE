@@ -147,7 +147,7 @@ export function probeContextualFacets(input: string): ContextProbeResult | null 
     guidedPromptChips: [
       {
         label: "Target State",
-        options: ["Punjab", "Rajasthan", "Bihar", "Uttar Pradesh", "Maharashtra", "Karnataka", "Delhi"]
+        options: ["Rajasthan", "Bihar", "Punjab", "Uttar Pradesh"]
       }
     ]
   };

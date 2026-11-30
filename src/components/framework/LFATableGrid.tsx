@@ -1,10 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { LFAMatrix, LFAOutcome, LFAActivity } from '../../types/lfa';
+import { LFAMatrix, LFAOutcome, LFAActivity, LFAOutput } from '../../types/lfa';
 import { 
   Copy, Check, Table2, Target, CheckCircle2, 
-  Users, Sparkles, BookOpen, Layers
+  Users, Sparkles, BookOpen, Layers, Box
 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
+import { getOutputIndicator } from '../../utils/outputIndicators';
+import { detectStateInText } from '../../utils/contextProbing';
 
 interface LFATableGridProps {
   matrix: LFAMatrix;
@@ -18,6 +20,8 @@ interface CausalRowItem {
   actor: string;
   outcome: LFAOutcome;
   indicator: string;
+  output: LFAOutput;
+  outputIndicator: string;
   activity: string;
   input: string;
 }
@@ -26,6 +30,22 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
   const { setHighlightedRowId } = useChat();
   const [copied, setCopied] = useState(false);
   const [selectedStakeholder, setSelectedStakeholder] = useState<string>('all');
+  const tableWrapRef = React.useRef<HTMLDivElement | null>(null);
+  const [showScrollHint, setShowScrollHint] = useState(false);
+
+  React.useEffect(() => {
+    const el = tableWrapRef.current;
+    if (!el) return;
+    const check = () => setShowScrollHint(el.scrollWidth - el.clientWidth > 40);
+    check();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', check);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', check);
+    };
+  }, []);
 
   // Auto-scroll to highlighted row when triggered
   React.useEffect(() => {
@@ -41,6 +61,11 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
   const activities = matrix.activities || [];
   const personas = matrix.personas || [];
   const resources = matrix.resources || [];
+  const outputs = matrix.outputs || [];
+  const stateLabel = detectStateInText(matrix.challengeStatement || '') || undefined;
+  /** Output indicator for a deliverable, derived when it was never stored */
+  const outputIndicatorFor = (op?: LFAOutput | null) =>
+    op ? getOutputIndicator(op, stateLabel, 'schools') : getOutputIndicator(null, stateLabel, 'schools');
 
   // Canonical list of stakeholders
   const stakeholdersList = useMemo(() => {
@@ -159,10 +184,12 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
     // 1. Group outcomes by actor
     const actorOutcomesMap: Record<string, LFAOutcome[]> = {};
     const actorActivitiesMap: Record<string, LFAActivity[]> = {};
+    const actorOutputsMap: Record<string, LFAOutput[]> = {};
 
     stakeholdersList.forEach(role => {
       actorOutcomesMap[role] = [];
       actorActivitiesMap[role] = [];
+      actorOutputsMap[role] = [];
     });
 
     outcomes.forEach((out, idx) => {
@@ -182,15 +209,25 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
       actorActivitiesMap[actor].push(act);
     });
 
+    // 2b. Group outputs (deliverables) by actor
+    outputs.forEach((op, idx) => {
+      const actor = getActorForText(op.statement, idx);
+      if (!actorOutputsMap[actor]) {
+        actorOutputsMap[actor] = [];
+      }
+      actorOutputsMap[actor].push(op);
+    });
+
     // 3. Build CausalRowItems for each stakeholder in stakeholdersList (NEVER filter out an active stakeholder!)
     const result: Array<{ actor: string; items: CausalRowItem[] }> = [];
 
     stakeholdersList.forEach((role, actorIdx) => {
       const actorOutcomes = actorOutcomesMap[role] || [];
       const actorActivities = actorActivitiesMap[role] || [];
+      const actorOutputs = actorOutputsMap[role] || [];
       const personaObj = personas.find(p => p.role.toLowerCase().trim() === role.toLowerCase().trim());
 
-      const rowCount = Math.max(actorOutcomes.length, actorActivities.length, 1);
+      const rowCount = Math.max(actorOutcomes.length, actorActivities.length, actorOutputs.length, 1);
       const items: CausalRowItem[] = [];
 
       for (let i = 0; i < rowCount; i++) {
@@ -209,6 +246,12 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
           metric: 'Operationalized across all targeted schools',
         };
 
+        // Output / deliverable
+        const op = actorOutputs[i] || actorOutputs[0] || {
+          id: `op-gen-${role.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${i}`,
+          statement: `Review registers, session logs and verification records for ${role} maintained.`,
+        };
+
         // Input / resource
         const resourceIdx = (actorIdx * 2 + i) % (resources.length || 1);
         const relatedInput = resources[resourceIdx] || resources[0] || 'Leveled pedagogical toolkits & review registers';
@@ -219,6 +262,8 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
           actor: role,
           outcome: out,
           indicator: out.indicator || '% of targeted actors executing reading routine with fidelity',
+          output: op,
+          outputIndicator: getOutputIndicator(op, stateLabel, 'schools'),
           activity: act.description,
           input: relatedInput,
         });
@@ -231,7 +276,7 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
     });
 
     return result;
-  }, [outcomes, activities, resources, stakeholdersList, personas]);
+  }, [outcomes, activities, outputs, resources, stakeholdersList, personas, stateLabel]);
 
   // Filtered groups according to selected stakeholder filter pill
   const visibleGroups = useMemo(() => {
@@ -249,6 +294,8 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
       actorRowCount: number;
       outcome: LFAOutcome;
       indicator: string;
+      output: LFAOutput;
+      outputIndicator: string;
       activity: string;
       input: string;
     }> = [];
@@ -263,6 +310,8 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
           actorRowCount: group.items.length,
           outcome: item.outcome,
           indicator: item.indicator,
+          output: item.output,
+          outputIndicator: item.outputIndicator,
           activity: item.activity,
           input: item.input,
         });
@@ -291,15 +340,15 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
 ---
 ### Logical Framework Matrix
 
-| Impact Statement | Impact Indicators | Stake Holder | Outcomes | Outcome Indicators | Activities | Inputs |
-|---|---|---|---|---|---|---|
+| Impact Statement | Impact Indicators | Stake Holder | Outcomes | Outcome Indicators | Outputs | Output Indicators | Activities | Inputs |
+|---|---|---|---|---|---|---|---|---|
 `;
 
     tableRows.forEach((r, idx) => {
       const impactCell = idx === 0 ? (matrix.impact?.statement || '').replace(/\n+/g, ' ') : '"';
       const impactIndCell = idx === 0 ? parsedImpactIndicators.join('; ') : '"';
       const actorCell = r.isFirstInActor ? r.actor : '"';
-      md += `| ${impactCell} | ${impactIndCell} | **${actorCell}** | ${r.outcome.statement} | ${r.indicator} | ${r.activity} | ${r.input} |\n`;
+      md += `| ${impactCell} | ${impactIndCell} | **${actorCell}** | ${r.outcome.statement} | ${r.indicator} | ${r.output.statement} | ${r.outputIndicator} | ${r.activity} | ${r.input} |\n`;
     });
 
     navigator.clipboard.writeText(md.trim());
@@ -339,7 +388,7 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
               Logical Framework Matrix
             </h4>
             <span className="text-[11px] text-gray-500">
-              Tabular Results Chain: Impact, Outcomes, Activities & Inputs
+              Tabular Results Chain: Impact, Outcomes, Outputs, Activities & Inputs
             </span>
           </div>
         </div>
@@ -388,9 +437,15 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
         </div>
       </div>
 
-      {/* 3. Full Tabular Format: Impact, Impact Indicators, Stake Holder, Outcomes, Outcome Indicators, Activities, Inputs */}
-      <div className="overflow-x-auto rounded-xl border border-gray-200/90 shadow-2xs">
-        <table className="w-full min-w-[1050px] text-left text-xs border-collapse">
+      {/* 3. Full Tabular Format: Impact, Impact Indicators, Stake Holder, Outcomes, Outcome Indicators, Outputs, Output Indicators, Activities, Inputs */}
+      {showScrollHint && (
+        <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-medium text-teal-700">
+          <Box className="w-3 h-3 text-teal-600 shrink-0" />
+          <span>Scroll the table sideways for Outcomes, Outputs, Output Indicators, Activities &amp; Inputs (or use Expand).</span>
+        </div>
+      )}
+      <div ref={tableWrapRef} className="overflow-x-auto rounded-xl border border-gray-200/90 shadow-2xs">
+        <table className="w-full min-w-[1320px] text-left text-xs border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-gray-200/90 text-gray-700 uppercase tracking-wider text-[10px] font-bold">
               <th className="py-3 px-3.5 border-r border-gray-200/80 w-[16%]">
@@ -421,6 +476,18 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
                 <div className="flex items-center gap-1.5 text-emerald-800">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   <span>Outcome Indicators</span>
+                </div>
+              </th>
+              <th className="py-3 px-3.5 border-r border-gray-200/80 w-[15%]">
+                <div className="flex items-center gap-1.5 text-teal-800">
+                  <Box className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span>Outputs</span>
+                </div>
+              </th>
+              <th className="py-3 px-3.5 border-r border-gray-200/80 w-[15%]">
+                <div className="flex items-center gap-1.5 text-teal-800">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span>Output Indicators</span>
                 </div>
               </th>
               <th className="py-3 px-3.5 border-r border-gray-200/80 w-[12%]">
@@ -507,14 +574,37 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
                     )}
                   </td>
 
-                  {/* 6. Activities */}
+                  {/* 6. Outputs */}
+                  <td className="py-3.5 px-3.5 border-r border-gray-200/80 align-top text-gray-900 text-xs leading-relaxed">
+                    <div className="flex items-start gap-1.5">
+                      <Box className="w-3 h-3 text-teal-600 shrink-0 mt-0.5" />
+                      <span className="text-[11.5px] text-gray-800 font-medium">
+                        {row.output.statement}
+                      </span>
+                    </div>
+                  </td>
+
+                  {/* 7. Output Indicators */}
+                  <td className="py-3.5 px-3.5 border-r border-gray-200/80 align-top text-gray-700 text-xs leading-relaxed">
+                    <div className="text-[11.5px] text-gray-700 font-medium">
+                      {row.outputIndicator}
+                    </div>
+                    {row.output.meansOfVerification && (
+                      <div className="mt-1.5 pt-1 border-t border-gray-100 text-[10px] text-gray-500 font-sans">
+                        <span className="font-semibold text-gray-600">MoV: </span>
+                        {row.output.meansOfVerification}
+                      </div>
+                    )}
+                  </td>
+
+                  {/* 8. Activities */}
                   <td className="py-3.5 px-3.5 border-r border-gray-200/80 align-top text-gray-800 text-xs leading-relaxed">
                     <div className="text-[11.5px] text-gray-700">
                       {row.activity}
                     </div>
                   </td>
 
-                  {/* 7. Inputs */}
+                  {/* 9. Inputs */}
                   <td className="py-3.5 px-3.5 align-top text-gray-700 text-xs leading-relaxed bg-slate-50/30">
                     <div className="text-[11px] text-gray-600">
                       {row.input}
@@ -525,7 +615,7 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
               ))
             ) : (
               <tr>
-                <td colSpan={7} className="py-8 px-4 text-center text-gray-400 text-xs italic">
+                <td colSpan={9} className="py-8 px-4 text-center text-gray-400 text-xs italic">
                   Framework synthesizing... Complete preceding sections to populate the Logical Framework table.
                 </td>
               </tr>

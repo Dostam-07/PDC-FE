@@ -9,9 +9,10 @@ import { generateSmartChatName, cleanTruncatedTitle } from '../utils/chatNaming'
 import { useAuth } from './AuthContext';
 import { getLocalizedText } from '../utils/i18n';
 import { generateImpactIndicatorOptions } from '../utils/impactIndicators';
+import { deriveOutputIndicator } from '../utils/outputIndicators';
 import { triggerCelebratoryConfetti } from '../utils/confetti';
 
-const VERSION_WINDOW_MS = 5 * 60 * 1000;
+const VERSION_WINDOW_MS = 60 * 1000;
 
 const buildNextVersions = (
   existingVersions: LFAVersion[],
@@ -76,12 +77,16 @@ interface ChatContextType {
   setFeedbackModalMessageId: (id: string | null) => void;
   selectConversation: (id: string) => Promise<void>;
   startNewChat: () => Promise<void>;
+  creatingNewChat: boolean;
+  notice: string | null;
+  setNotice: (notice: string | null) => void;
   deleteConversation: (id: string) => Promise<void>;
   renameConversation: (id: string, newTitle: string) => void;
   sendMessage: (text: string) => Promise<void>;
   confirmImpact: (scopeAnswers?: Array<{ id: string; answer?: string | null }>) => Promise<void>;
   confirmImpactIndicators: (selectedIndicators: string[]) => Promise<void>;
   skipImpactIndicators: () => Promise<void>;
+  requestImpactIndicators: (impactStatements?: string[], options?: { resetIndicators?: boolean }) => void;
   confirmStakeholders: (stakeholders: string[], customDetails?: Record<string, { description: string; isStateSpecific: boolean }>) => Promise<void>;
   uploadDocument: (file: File) => Promise<void>;
   submitFeedback: (messageId: string, type: 'up' | 'down', comments?: string) => Promise<void>;
@@ -128,9 +133,125 @@ export const markConversationAsDeleted = (id: string) => {
     localStorage.removeItem(`pdc.conv.matrix.${id}`);
     localStorage.removeItem(`pdc.conv.bstate.${id}`);
     localStorage.removeItem(`pdc.state.${id}`);
+    localStorage.removeItem(conversationSnapshotKey(id));
   } catch (err) {
     console.warn('Failed to mark conversation as deleted in storage:', err);
   }
+};
+
+// ============================================================================
+// Full per-document snapshot persistence
+// ----------------------------------------------------------------------------
+// Messages live under `pdc.conv.msgs.<id>`; everything that drives the RIGHT
+// hand framework panel (matrix, versions, workflow state, grounded context) is
+// stored under `pdc.conv.snapshot.<id>`. Restoring the snapshot puts a document
+// back exactly as the user left it, even if the backend lost its draft or the
+// user navigated away mid-conversation.
+// ============================================================================
+export interface ConversationSnapshot {
+  version: 2;
+  savedAt: number;
+  title?: string;
+  challenge?: string;
+  detectedState?: string;
+  expectedChange?: string;
+  backendState?: string;
+  stakeholders?: string[];
+  activeVersionId?: string;
+  lfaMatrix?: LFAMatrix | null;
+  versions?: LFAVersion[];
+}
+
+function conversationSnapshotKey(id: string): string {
+  return `pdc.conv.snapshot.${id}`;
+}
+
+export const saveConversationSnapshot = (conv: Conversation) => {
+  if (!conv?.id) return;
+  try {
+    const ctx = conv.context || {};
+    const snapshot: ConversationSnapshot = {
+      version: 2,
+      savedAt: Date.now(),
+      title: conv.title,
+      challenge: ctx.challenge,
+      detectedState: ctx.detectedState,
+      expectedChange: ctx.expectedChange,
+      backendState: ctx.backendState,
+      stakeholders: Array.isArray(ctx.stakeholders) ? ctx.stakeholders : undefined,
+      activeVersionId: ctx.activeVersionId,
+      lfaMatrix: ctx.lfaMatrix || null,
+      versions: Array.isArray(ctx.versions) ? ctx.versions : undefined,
+    };
+    localStorage.setItem(conversationSnapshotKey(conv.id), JSON.stringify(snapshot));
+
+    // Keep the granular legacy caches in sync (older builds / safety net)
+    if (conv.messages?.length) {
+      localStorage.setItem(`pdc.conv.msgs.${conv.id}`, JSON.stringify(conv.messages));
+    }
+    if (Array.isArray(ctx.versions) && ctx.versions.length > 0) {
+      localStorage.setItem(`pdc.conv.versions.${conv.id}`, JSON.stringify(ctx.versions));
+    }
+    if (ctx.lfaMatrix) {
+      localStorage.setItem(`pdc.conv.matrix.${conv.id}`, JSON.stringify(ctx.lfaMatrix));
+    }
+    if (ctx.backendState) {
+      localStorage.setItem(`pdc.conv.bstate.${conv.id}`, String(ctx.backendState));
+    }
+    if (ctx.detectedState) {
+      localStorage.setItem(`pdc.state.${conv.id}`, String(ctx.detectedState));
+    }
+  } catch (err) {
+    console.warn('[ChatContext] Failed to persist conversation snapshot:', err);
+  }
+};
+
+export const readConversationSnapshot = (id: string): ConversationSnapshot | null => {
+  try {
+    const raw = localStorage.getItem(conversationSnapshotKey(id));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed as ConversationSnapshot;
+  } catch {
+    return null;
+  }
+};
+
+// A document is "blank" when the user has not started a conversation in it yet
+// (no messages, no framework, no recorded challenge / impact).
+export const isBlankConversation = (conv: Conversation | null | undefined): boolean => {
+  if (!conv) return true;
+  const ctx = conv.context || {};
+  const hasMessages = (conv.messages?.length || 0) > 0;
+  const hasMatrix = Boolean(ctx.lfaMatrix && (ctx.lfaMatrix as LFAMatrix));
+  const hasVersions = (Array.isArray(ctx.versions) ? ctx.versions.length : 0) > 0;
+  const hasChallenge = Boolean(String(ctx.challenge || '').trim());
+  const hasImpact = Boolean(String(ctx.expectedChange || '').trim());
+  const isGenerating = ctx.backendState === 'generating';
+  return !hasMessages && !hasMatrix && !hasVersions && !hasChallenge && !hasImpact && !isGenerating;
+};
+
+// Merge a persisted matrix over a (possibly thinner) matrix coming from the backend
+const preferRicherMatrix = (cached?: LFAMatrix | null, incoming?: LFAMatrix | null): LFAMatrix | undefined => {
+  if (!cached) return incoming || undefined;
+  if (!incoming) return cached;
+  const score = (m?: LFAMatrix | null) =>
+    (m?.title ? 1 : 0) +
+    (m?.challengeStatement ? 1 : 0) +
+    (m?.impact?.statement ? 1 : 0) +
+    (m?.personas?.length ? 1 : 0) +
+    (m?.outcomes?.length ? 1 : 0) +
+    (m?.activities?.length ? 1 : 0) +
+    (m?.outputs?.length ? 1 : 0) +
+    (m?.resources?.length ? 1 : 0) +
+    (m?.assumptions?.length ? 1 : 0) +
+    (m?.risks?.length ? 1 : 0);
+  if (score(cached) >= score(incoming)) {
+    // Layer any backend-only detail underneath the persisted matrix
+    return { ...incoming, ...cached };
+  }
+  return incoming;
 };
 
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -148,26 +269,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [highlightedRowId, setHighlightedRowId] = useState<string | null>(null);
   const [selectedCitationNum, setSelectedCitationNum] = useState<number | null>(null);
 
-  // Cache conversation messages, versions, matrix, and state in localStorage so switching documents never loses version history
+  // Cache messages, versions, matrix, workflow state (and a full snapshot) in localStorage
+  // so switching documents never loses what the user left behind
+  const activeConversationIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!activeConversation) return;
-    try {
-      if (activeConversation.messages.length > 0) {
-        localStorage.setItem(`pdc.conv.msgs.${activeConversation.id}`, JSON.stringify(activeConversation.messages));
-      }
-      const versions = activeConversation.context?.versions;
-      if (Array.isArray(versions) && versions.length > 0) {
-        localStorage.setItem(`pdc.conv.versions.${activeConversation.id}`, JSON.stringify(versions));
-      }
-      if (activeConversation.context?.lfaMatrix) {
-        localStorage.setItem(`pdc.conv.matrix.${activeConversation.id}`, JSON.stringify(activeConversation.context.lfaMatrix));
-      }
-      if (activeConversation.context?.backendState) {
-        localStorage.setItem(`pdc.conv.bstate.${activeConversation.id}`, String(activeConversation.context.backendState));
-      }
-    } catch (err) {
-      console.warn('Failed to cache conversation state:', err);
-    }
+    activeConversationIdRef.current = activeConversation.id;
+    saveConversationSnapshot(activeConversation);
   }, [activeConversation]);
 
   // When user switches language, dynamically translate companion questions and system messages in active conversation!
@@ -195,10 +303,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [currentLang]);
 
   const activeRunPollingRef = useRef<NodeJS.Timeout | null>(null);
+  const newChatPendingRef = useRef<boolean>(false);
+
+  // Transient, user-facing notice (toasts) - e.g. "you are already on a new document"
+  const [notice, setNotice] = useState<string | null>(null);
+  const [creatingNewChat, setCreatingNewChat] = useState(false);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // Poll for background run completion
   // Helper to append the 100% ready message prompting the user to check the right preview panel
-  const notifyFrameworkReady = (stateName: string, matrix?: LFAMatrix) => {
+  const notifyFrameworkReady = (stateName: string, matrix?: LFAMatrix, targetConvId?: string) => {
     // Trigger celebratory confetti milestone!
     setTimeout(() => {
       triggerCelebratoryConfetti();
@@ -206,6 +324,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setActiveConversation(prev => {
       if (!prev) return null;
+      // Never leak a completion notice into a different document
+      if (targetConvId && prev.id !== targetConvId) return prev;
       // Don't add duplicate ready messages if already present
       const alreadyNotified = prev.messages.some(m => m.id.startsWith('msg-ready-'));
       if (alreadyNotified) return prev;
@@ -247,6 +367,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let attempts = 0;
     activeRunPollingRef.current = setInterval(async () => {
       attempts++;
+      // If the user has moved to another document, stop listening here. The run keeps
+      // going on the backend and is picked up again when this document is reopened.
+      if (activeConversationIdRef.current !== convId) {
+        if (activeRunPollingRef.current) {
+          clearInterval(activeRunPollingRef.current);
+          activeRunPollingRef.current = null;
+        }
+        return;
+      }
       try {
         const detail = await pdcApiService.getRunDetail(runId);
         const calls = detail.calls || [];
@@ -289,7 +418,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           // Clear 'generating' specificOutput so the progress bar card does not stay permanently frozen in chat
           setActiveConversation(prev => {
-            if (!prev) return null;
+            if (!prev || prev.id !== convId) return prev;
             return {
               ...prev,
               messages: prev.messages.map(m =>
@@ -307,7 +436,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           const targetState = activeConversation?.context?.detectedState || 'your state';
-          notifyFrameworkReady(targetState);
+          notifyFrameworkReady(targetState, undefined, convId);
         } else if (run.status === 'error') {
           if (activeRunPollingRef.current) {
             clearInterval(activeRunPollingRef.current);
@@ -316,7 +445,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setGeneratingProgress(null);
           // Dismiss the generating card on error
           setActiveConversation(prev => {
-            if (!prev) return null;
+            if (!prev || prev.id !== convId) return prev;
             return {
               ...prev,
               messages: prev.messages.map(m =>
@@ -339,7 +468,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setGeneratingProgress({ step: 'Framework generation complete!', percent: 100 });
         setTimeout(() => setGeneratingProgress(null), 1500);
         setActiveConversation(prev => {
-          if (!prev) return null;
+          if (!prev || prev.id !== convId) return prev;
           return {
             ...prev,
             messages: prev.messages.map(m =>
@@ -348,7 +477,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
         });
         const targetState = activeConversation?.context?.detectedState || 'your state';
-        notifyFrameworkReady(targetState);
+        notifyFrameworkReady(targetState, undefined, convId);
       }
     }, 2000);
   };
@@ -364,20 +493,46 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const firstUserMsg = realConv.messages?.find(m => m.role === 'user');
       const challenge = firstUserMsg?.body?.text || '';
 
-      // Restore cached versions & matrix for this conversation so switching documents preserves full version history
+      // ----------------------------------------------------------------
+      // Restore everything the user left behind for THIS document only.
+      // The full snapshot (matrix + versions + workflow state) always wins,
+      // so navigating away mid-conversation never wipes the right panel.
+      // ----------------------------------------------------------------
+      const snapshot = readConversationSnapshot(convId);
       let cachedVersions: LFAVersion[] = [];
       let cachedMatrix: LFAMatrix | undefined = undefined;
       let cachedBackendState: string | undefined = undefined;
+      let cachedChallenge: string | undefined = undefined;
+      let cachedExpectedChange: string | undefined = undefined;
+      let cachedDetectedState: string | undefined = undefined;
+      let cachedStakeholders: string[] | undefined = undefined;
+      let cachedActiveVersionId: string | undefined = undefined;
       try {
-        const verStr = localStorage.getItem(`pdc.conv.versions.${convId}`);
-        if (verStr) {
-          const parsedVer = JSON.parse(verStr);
-          if (Array.isArray(parsedVer)) cachedVersions = parsedVer;
+        if (snapshot) {
+          cachedVersions = Array.isArray(snapshot.versions) ? snapshot.versions : [];
+          cachedMatrix = snapshot.lfaMatrix || undefined;
+          cachedBackendState = snapshot.backendState;
+          cachedChallenge = snapshot.challenge;
+          cachedExpectedChange = snapshot.expectedChange;
+          cachedDetectedState = snapshot.detectedState;
+          cachedStakeholders = Array.isArray(snapshot.stakeholders) ? snapshot.stakeholders : undefined;
+          cachedActiveVersionId = snapshot.activeVersionId;
         }
-        const matStr = localStorage.getItem(`pdc.conv.matrix.${convId}`);
-        if (matStr) cachedMatrix = JSON.parse(matStr);
-        const bState = localStorage.getItem(`pdc.conv.bstate.${convId}`);
-        if (bState) cachedBackendState = bState;
+        // Fallback to the granular legacy caches when no snapshot exists yet
+        if (!cachedVersions.length) {
+          const verStr = localStorage.getItem(`pdc.conv.versions.${convId}`);
+          if (verStr) {
+            const parsedVer = JSON.parse(verStr);
+            if (Array.isArray(parsedVer)) cachedVersions = parsedVer;
+          }
+        }
+        if (!cachedMatrix) {
+          const matStr = localStorage.getItem(`pdc.conv.matrix.${convId}`);
+          if (matStr) cachedMatrix = JSON.parse(matStr);
+        }
+        if (!cachedBackendState) {
+          cachedBackendState = localStorage.getItem(`pdc.conv.bstate.${convId}`) || undefined;
+        }
       } catch {}
 
       let lfaMatrix = existingMatrix;
@@ -391,14 +546,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (!existingMatrix && cachedMatrix) {
         lfaMatrix = cachedMatrix;
+      } else if (cachedMatrix) {
+        lfaMatrix = preferRicherMatrix(cachedMatrix, lfaMatrix);
       }
 
       // Maintain version history (prefer cached versions if richer than backend)
       let versions: LFAVersion[] = (realConv as any).context?.versions || [];
-      if (cachedVersions.length > versions.length) {
+      if (cachedVersions.length >= versions.length && cachedVersions.length > 0) {
         versions = cachedVersions;
         if (!existingMatrix && cachedVersions[cachedVersions.length - 1]?.matrix) {
-          lfaMatrix = cachedVersions[cachedVersions.length - 1].matrix;
+          lfaMatrix = preferRicherMatrix(lfaMatrix, cachedVersions[cachedVersions.length - 1].matrix);
         }
       }
       if (lfaMatrix && versions.length === 0) {
@@ -414,8 +571,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ];
       }
 
-      // Ensure all selected stakeholders from context are retained in lfaMatrix personas (never dropped)
-      const selectedStakeholderList: string[] = (realConv as any).context?.stakeholders || activeConversation?.context?.stakeholders || [];
+      // Ensure all selected stakeholders from context are retained in lfaMatrix personas (never dropped).
+      // NOTE: only this document's stakeholders are used - never leak the previously
+      // opened document's list into this one.
+      const selectedStakeholderList: string[] = (realConv as any).context?.stakeholders
+        || cachedStakeholders
+        || lfaMatrix?.personas?.map(p => p.role)
+        || [];
       if (lfaMatrix && selectedStakeholderList.length > 0) {
         const existingRoles = new Set((lfaMatrix.personas || []).map(p => p.role.toLowerCase()));
         const missingPersonas = selectedStakeholderList
@@ -440,9 +602,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         effectiveBackendState === 'awaiting_impact';
 
       const rawImpactCandidate =
+        cachedExpectedChange ||
         (isSameConv ? activeConversation?.context?.expectedChange : undefined) ||
         (realConv as any).context?.impact_intent ||
-        (realConv as any).context?.impact?.impacts?.[0]?.statement;
+        (realConv as any).context?.impact?.impacts?.[0]?.statement ||
+        lfaMatrix?.impact?.statement;
 
       const looksLikeStakeholderList =
         typeof rawImpactCandidate === 'string' &&
@@ -457,14 +621,21 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...(realConv as any).context,
         backendState: effectiveBackendState,
         draftId: realConv.draft_id,
-        challenge: (realConv as any).context?.challenge_statement || challenge,
+        challenge:
+          cachedChallenge ||
+          lfaMatrix?.challengeStatement ||
+          (realConv as any).context?.challenge_statement ||
+          challenge,
         goal: (realConv as any).context?.theme || (realConv as any).context?.challenge_statement,
         theme: (realConv as any).context?.theme,
         expectedChange: safeExpectedChange,
         stakeholders: lfaMatrix?.personas?.map(p => p.role) || (realConv as any).context?.stakeholders || [],
         lfaMatrix,
         versions,
-        activeVersionId: versions[versions.length - 1]?.id,
+        activeVersionId:
+          cachedActiveVersionId && versions.some(v => v.id === cachedActiveVersionId)
+            ? cachedActiveVersionId
+            : versions[versions.length - 1]?.id,
       };
 
       let cachedSavedState: string | null = null;
@@ -474,6 +645,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const detectedRegion = (realConv as any).context?.detectedState ||
         (realConv as any).context?.state ||
+        cachedDetectedState ||
         cachedSavedState ||
         detectStateInText(challenge) ||
         (lfaMatrix?.challengeStatement ? detectStateInText(lfaMatrix.challengeStatement) : null);
@@ -502,9 +674,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const isGenericTitle = (t?: string) => !t || /^(new\s+)?programme\s+design(\s+session)?$|^(new\s+)?program\s+design$|^education\s+programme\s+framework$|^new\s+document$|^foundational\s+learning(\s+initiatives?)?$/i.test(t.trim());
       const cleanedRealTitle = realConv.title ? cleanTruncatedTitle(realConv.title, challenge) : '';
-      const synthesizedTitle = !isGenericTitle(cleanedRealTitle) 
-        ? cleanedRealTitle 
-        : challenge 
+      const cachedTitle = !isGenericTitle(snapshot?.title) ? snapshot?.title : undefined;
+      const synthesizedTitle = !isGenericTitle(cleanedRealTitle)
+        ? cleanedRealTitle
+        : cachedTitle
+        ? (cachedTitle as string)
+        : challenge
         ? generateSmartChatName(challenge, detectedRegion)
         : 'New Document';
 
@@ -520,11 +695,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (realConv.state === 'generating') {
         const genMsg = realConv.messages?.find(m => m.body?.run_id);
         if (genMsg?.body?.run_id && !activeRunPollingRef.current) {
+          activeConversationIdRef.current = conv.id;
           pollRunStatus(genMsg.body.run_id, realConv.id, challenge);
         }
       }
 
       setActiveConversation(conv);
+      activeConversationIdRef.current = conv.id;
+      // Persist the freshly restored document so later switches reuse the same state
+      saveConversationSnapshot(conv);
       return conv;
     } catch (err) {
       console.error('[ChatContext] loadFullConversation error:', err);
@@ -532,8 +711,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Refresh conversation list from backend
+  // Refresh conversation list from backend (guarded: React StrictMode mounts effects twice,
+  // which previously created duplicate blank documents and made the "New Conversation"
+  // button look dead until a hard refresh)
+  const refreshInFlightRef = useRef(false);
+  const hasLoadedOnceRef = useRef(false);
   const refreshConversations = async () => {
+    if (refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
     try {
       const rawList = await pdcApiService.listConversations();
       const deletedIds = getDeletedConversationIds();
@@ -551,12 +736,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const mappedList: Conversation[] = list.map(c => {
           const isGenericTitle = (t?: string) => !t || /^(new\s+)?programme\s+design(\s+session)?$|^(new\s+)?program\s+design$|^education\s+programme\s+framework$|^new\s+document$|^foundational\s+learning(\s+initiatives?)?$/i.test(t.trim());
           const cleaned = c.title ? cleanTruncatedTitle(c.title) : '';
-          const cleanTitle = !isGenericTitle(cleaned) ? cleaned : 'New Document';
+          const snap = readConversationSnapshot(c.id);
+          const snapTitle = !isGenericTitle(snap?.title) ? snap?.title : undefined;
+          const cleanTitle = !isGenericTitle(cleaned) ? cleaned : (snapTitle || 'New Document');
           return {
             id: c.id,
             title: cleanTitle,
             updatedAt: c.updated_at || new Date().toISOString(),
-            context: { backendState: c.state, draftId: c.draft_id },
+            context: {
+              backendState: snap?.backendState || c.state,
+              draftId: c.draft_id,
+              detectedState: snap?.detectedState,
+              lfaMatrix: snap?.lfaMatrix || undefined,
+            },
             messages: [],
           };
         });
@@ -573,11 +765,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.error('[ChatContext] refreshConversations error:', err);
     } finally {
+      refreshInFlightRef.current = false;
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (hasLoadedOnceRef.current) return;
+    hasLoadedOnceRef.current = true;
     refreshConversations();
     return () => {
       if (activeRunPollingRef.current) {
@@ -588,15 +783,57 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const selectConversation = async (id: string) => {
     if (getDeletedConversationIds().has(id)) return;
+    if (id === activeConversationIdRef.current) return;
+    // Stop any in-flight framework polling for the document we are leaving.
+    // The run keeps going on the backend and is resumed when that document is reopened.
+    if (activeRunPollingRef.current) {
+      clearInterval(activeRunPollingRef.current);
+      activeRunPollingRef.current = null;
+      setGeneratingProgress(null);
+    }
     setLoading(true);
     await loadFullConversation(id);
     setLoading(false);
   };
 
+  /**
+   * Creates a brand new document.
+   *
+   * - If the current document is still empty (no conversation started yet), it is
+   *   reused instead of opening yet another blank document.
+   * - Repeated clicks while the request is in flight are ignored.
+   * - A backend hiccup is retried once, and surfaced to the user if it still fails,
+   *   so the button never silently appears to "do nothing".
+   */
   const startNewChat = async () => {
+    if (newChatPendingRef.current) return;
+
+    if (activeConversation && isBlankConversation(activeConversation)) {
+      // Already on an untouched new document - keep it as is.
+      setNotice(null);
+      setTimeout(() => setNotice('You are already on a new document. Start typing to begin.'), 30);
+      return;
+    }
+
+    newChatPendingRef.current = true;
     setSending(true);
+    setCreatingNewChat(true);
     try {
-      const created = await pdcApiService.createConversation();
+      let created: RealConversation | null = null;
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 2 && !created; attempt++) {
+        try {
+          created = await pdcApiService.createConversation();
+        } catch (err) {
+          lastError = err;
+          if (attempt === 0) {
+            await new Promise(resolve => setTimeout(resolve, 400));
+          }
+        }
+      }
+
+      if (!created?.id) throw lastError || new Error('Failed to create conversation');
+
       // Ensure newly created ID is not marked as deleted
       const deletedIds = getDeletedConversationIds();
       if (deletedIds.has(created.id)) {
@@ -610,14 +847,25 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: created.id,
         title: 'New Document',
         updatedAt: created.updated_at || new Date().toISOString(),
-        context: { backendState: created.state },
+        context: { backendState: created.state || 'awaiting_challenge' },
         messages: [],
       };
-      setConversations(prev => [newConv, ...prev.filter(c => c.id !== created.id)]);
+
+      // Reset transient view state tied to the previous document
+      setPreviewVersionId(null);
+      setHighlightedRowId(null);
+      setGeneratingProgress(null);
+
+      setConversations(prev => [newConv, ...prev.filter(c => c.id !== created!.id)]);
       setActiveConversation(newConv);
+      activeConversationIdRef.current = newConv.id;
+      saveConversationSnapshot(newConv);
     } catch (err) {
       console.error('[ChatContext] startNewChat error:', err);
+      setNotice('Could not create a new document. Please check your connection and try again.');
     } finally {
+      newChatPendingRef.current = false;
+      setCreatingNewChat(false);
       setSending(false);
     }
   };
@@ -848,9 +1096,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             "In Punjab (Primary Schools)",
             "In Rajasthan (300 Primary Schools & Tribal Belts)",
             "In Bihar (Rural Primary Clusters)",
-            "In Uttar Pradesh (Basic Education Dept)",
-            "In Maharashtra (Zilla Parishad Schools)",
-            "In Karnataka (Govt Primary Schools)",
             "National / Pan-India Scope"
           ]
         };
@@ -903,9 +1148,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               "In Punjab (Primary Schools)",
               "In Rajasthan (300 Primary Schools & Tribal Belts)",
               "In Bihar (Rural Primary Clusters)",
-              "In Uttar Pradesh (Basic Education Dept)",
-              "In Maharashtra (Zilla Parishad Schools)",
-              "In Karnataka (Govt Primary Schools)",
               "National / Pan-India Scope"
             ]
           };
@@ -1209,8 +1451,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const proceedToStakeholders = (selectedIndicators: string[] | null) => {
+  const proceedToStakeholders = (selectedIndicators: string[] | null, targetConvId?: string) => {
     if (!activeConversation) return;
+    // If the user left this document mid-way, never write this document's state into
+    // whichever document happens to be open now.
+    if (targetConvId && activeConversationIdRef.current !== targetConvId) return;
     const activeState = activeConversation.context?.detectedState || detectStateInText(activeConversation.context?.challenge || '') || 'your state';
     const expectedChange = activeConversation.context?.expectedChange || activeConversation.context?.lfaMatrix?.impact?.statement || '';
     const impactLines = expectedChange.split('\n\n').map((s: string) => s.trim()).filter(Boolean);
@@ -1285,23 +1530,135 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const confirmImpactIndicators = async (selectedIndicators: string[]) => {
+    if (!activeConversation) return;
+    const targetConvId = activeConversation.id;
     setSending(true);
     try {
       await new Promise<void>(resolve => setTimeout(resolve, 3200 + Math.floor(Math.random() * 1200)));
-      proceedToStakeholders(selectedIndicators);
+      proceedToStakeholders(selectedIndicators, targetConvId);
     } finally {
       setSending(false);
     }
   };
 
   const skipImpactIndicators = async () => {
+    if (!activeConversation) return;
+    const targetConvId = activeConversation.id;
     setSending(true);
     try {
       await new Promise<void>(resolve => setTimeout(resolve, 3000 + Math.floor(Math.random() * 1000)));
-      proceedToStakeholders(null);
+      proceedToStakeholders(null, targetConvId);
     } finally {
       setSending(false);
     }
+  };
+
+  /**
+   * Asks the user to (re)select the Impact Indicators for the current impact statements.
+   * Called whenever the impact statement is added, edited or regenerated in the
+   * framework panel - the previously selected indicators no longer describe the new
+   * statement, so fresh, statement-tailored options are offered.
+   */
+  const requestImpactIndicators = (
+    impactStatements?: string[],
+    options?: { resetIndicators?: boolean }
+  ) => {
+    if (!activeConversation) return;
+    const incomingStatements = (impactStatements || [])
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    setActiveConversation(prev => {
+      if (!prev) return prev;
+      const mat = prev.context?.lfaMatrix;
+      const rawStatement =
+        (incomingStatements.length > 0 ? incomingStatements.join('\n\n') : '') ||
+        mat?.impact?.statement ||
+        prev.context?.expectedChange ||
+        '';
+      const statements: string[] = rawStatement
+        .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
+        .map((s: string) => s.trim().replace(/^[-*\u2022\d.]+\s*/, ''))
+        .filter(Boolean);
+      if (statements.length === 0) return prev;
+
+      const activeState = prev.context?.detectedState || detectStateInText(prev.context?.challenge || '') || 'your state';
+      const challengeText = prev.context?.challenge || `Programme Design in ${activeState}`;
+
+      const impactGroups = statements.map((stmt: string) => ({
+        impactStatement: stmt,
+        options: generateImpactIndicatorOptions([stmt], activeState, challengeText),
+      }));
+      const indicatorOptions: string[] = impactGroups.flatMap((g: { options: string[] }) => g.options);
+
+      const normalize = (v: string) =>
+        v
+          .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
+          .map((s: string) => s.trim().replace(/^[-*\u2022\d.]+\s*/, ''))
+          .filter(Boolean);
+
+      // Drop indicators that no longer describe the (new) impact statements.
+      // When the statement text changed, the previously selected indicators are
+      // obsolete, so they are cleared and the user must pick again.
+      const previousStatementKey = normalize(
+        mat?.impact?.statement || prev.context?.expectedChange || ''
+      )
+        .join('\n')
+        .toLowerCase();
+      const nextStatementKey = statements.join('\n').toLowerCase();
+      const statementsChanged = options?.resetIndicators || previousStatementKey !== nextStatementKey;
+
+      const previousIndicators = String(mat?.impact?.indicators || '')
+        .split('\n')
+        .map((s: string) => s.replace(/^[\u2022\-*]\s*/, '').trim())
+        .filter(Boolean);
+      const keptIndicators = statementsChanged ? [] : previousIndicators;
+
+      const updatedMat = mat
+        ? {
+            ...mat,
+            impact: {
+              ...mat.impact,
+              statement: statements.join('\n\n'),
+              indicators: keptIndicators.join('\n'),
+            },
+          }
+        : mat;
+
+      const promptMsg: ChatMessage = {
+        id: `msg-impact-indicators-${Date.now()}`,
+        sender: 'ai',
+        text: statementsChanged
+          ? `The intended impact for **${activeState}** has been updated, so the previously selected impact indicators no longer apply and have been cleared. Please pick the measurable **Impact Indicators** that fit ${statements.length > 1 ? 'each updated impact statement' : 'the updated impact statement'} below (or skip to continue to stakeholders):`
+          : `Here are the **Impact Indicators** for your intended impact${statements.length > 1 ? 's' : ''} in **${activeState}**. Pick the measures you want to track, or skip to continue to stakeholders:`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        sources: getDefaultSources(activeState, updatedMat?.frameworkType || 'Foundational Literacy'),
+        specificOutput: {
+          type: 'impact_indicators_selection',
+          impactHeader: statementsChanged ? 'Updated Intended Impact' : 'Intended Impact',
+          impactStatements: statements,
+          indicatorOptions,
+          impactGroups,
+          preSelectedIndicators: keptIndicators,
+        },
+      };
+
+      // Replace any earlier indicator-selection card so they never stack up
+      const cleanedMessages = prev.messages.filter(
+        m => m.specificOutput?.type !== 'impact_indicators_selection'
+      );
+
+      return {
+        ...prev,
+        context: {
+          ...prev.context,
+          backendState: 'selecting_impact_indicators',
+          expectedChange: statements.join('\n\n'),
+          lfaMatrix: updatedMat || prev.context?.lfaMatrix,
+        },
+        messages: [...cleanedMessages, promptMsg],
+      };
+    });
   };
 
   const confirmStakeholders = async (
@@ -1403,7 +1760,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const opStmt = def?.outputStmt || `Monitoring logs, session attendance records, and review registers for ${role} published.`;
           existingOutputs.push({
             id: `out-${idx + 1}-${role.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-            statement: opStmt
+            statement: opStmt,
+            indicator: deriveOutputIndicator(opStmt, activeState, 'schools'),
+            meansOfVerification: 'Delivery receipts, school visit logs & programme dashboard records'
           });
         }
       });
@@ -1413,7 +1772,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         personas: updatedPersonas,
         outcomes: existingOutcomes,
         activities: existingActivities,
-        outputs: existingOutputs,
+        // Every deliverable keeps a measurable output indicator
+        outputs: existingOutputs.map(op =>
+          op.indicator && op.indicator.trim()
+            ? op
+            : { ...op, indicator: deriveOutputIndicator(op, activeState, 'schools') }
+        ),
       };
       updateLFAMatrix(updatedMat, `Configured ${stakeholders.length} Stakeholder Workstreams & Aligned Outcomes`);
     }
@@ -1732,18 +2096,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPreviewVersionId(null);
           await startNewChat();
         },
+        creatingNewChat,
+        notice,
+        setNotice,
         deleteConversation,
         renameConversation,
         sendMessage,
         confirmImpact,
         confirmImpactIndicators,
         skipImpactIndicators,
+        requestImpactIndicators,
         confirmStakeholders,
         uploadDocument,
         submitFeedback,
-        updateLFAMatrix: (updatedMatrix: LFAMatrix, changeNote?: string) => {
+        updateLFAMatrix: (updatedMatrix: LFAMatrix, changeNote?: string, notifyInChat?: boolean, isRestore?: boolean) => {
           setPreviewVersionId(null);
-          updateLFAMatrix(updatedMatrix, changeNote);
+          updateLFAMatrix(updatedMatrix, changeNote, notifyInChat, isRestore);
         },
         restoreVersion,
         versions: activeVersions,

@@ -18,7 +18,8 @@ export const ContextProbePopover: React.FC<ContextProbePopoverProps> = ({
   onAppendChip,
   onDismiss,
 }) => {
-  const states = ['Punjab', 'Rajasthan', 'Bihar', 'Uttar Pradesh', 'Maharashtra', 'Karnataka'];
+  // Keep the quick-pick short: four suggestions, the input accepts any state
+  const states = ['Rajasthan', 'Bihar', 'Punjab', 'Uttar Pradesh'];
 
   return (
     <div className="absolute bottom-full left-0 mb-1.5 px-3 py-1.5 bg-white/95 backdrop-blur-md border border-gray-200/90 rounded-xl shadow-md z-20 animate-fade-in text-xs font-sans max-w-full flex items-center gap-2">

@@ -88,7 +88,7 @@
       "field": "language",
       "question": "What is your preferred language for responses and outputs?",
       "mandatory": true,
-      "options": ["English", "Hindi", "Hinglish", "Tamil"],
+      "options": ["English", "Hindi", "Kannada", "Tamil", "Telugu", "Marathi", "Gujarati"],
       "placeholder": "Select your language"
     }
   ],

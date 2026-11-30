@@ -12,6 +12,7 @@ interface ImpactIndicatorsCardProps {
   impactStatements: string[];
   options: string[];
   impactGroups?: ImpactIndicatorGroup[];
+  preSelectedIndicators?: string[];
 }
 
 export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
@@ -19,6 +20,7 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
   impactStatements,
   options,
   impactGroups,
+  preSelectedIndicators,
 }) => {
   const { confirmImpactIndicators, skipImpactIndicators, sending } = useChat();
 
@@ -32,8 +34,20 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
           },
         ];
 
+  // Keep indicators the user already chose for statements that did not change
+  const initialSelectedKeys = (): string[] => {
+    if (!preSelectedIndicators || preSelectedIndicators.length === 0) return [];
+    const keys: string[] = [];
+    groups.forEach((g, gIdx) => {
+      g.options.forEach((opt, oIdx) => {
+        if (preSelectedIndicators.includes(opt)) keys.push(`${gIdx}:${oIdx}`);
+      });
+    });
+    return keys;
+  };
+
   const [currentGroupIdx, setCurrentGroupIdx] = useState(0);
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>(initialSelectedKeys);
 
   const activeGroup = groups[currentGroupIdx] || groups[0];
   const hasMultipleGroups = groups.length > 1;

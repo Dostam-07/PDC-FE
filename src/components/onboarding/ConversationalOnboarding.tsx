@@ -42,7 +42,7 @@ export const ConversationalOnboarding: React.FC = () => {
     {
       field: 'language',
       question: 'What is your preferred language for responses and outputs?',
-      options: ['English', 'Hindi', 'Hinglish', 'Tamil'],
+      options: ['English', 'Hindi', 'Kannada', 'Tamil', 'Telugu', 'Marathi', 'Gujarati'],
     },
   ];
 

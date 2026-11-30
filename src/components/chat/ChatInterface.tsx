@@ -242,10 +242,12 @@ What challenge or question would you like to explore today?`;
       {isSelectingImpactIndicators && impactIndicatorsMsg?.specificOutput ? (
         <div className="p-3 bg-white border-t border-gray-100">
           <ImpactIndicatorsCard
+            key={impactIndicatorsMsg.id}
             impactHeader={impactIndicatorsMsg.specificOutput.impactHeader}
             impactStatements={impactIndicatorsMsg.specificOutput.impactStatements || []}
             options={impactIndicatorsMsg.specificOutput.indicatorOptions || []}
             impactGroups={impactIndicatorsMsg.specificOutput.impactGroups}
+            preSelectedIndicators={impactIndicatorsMsg.specificOutput.preSelectedIndicators}
           />
         </div>
       ) : isConfirmingStakeholders ? (

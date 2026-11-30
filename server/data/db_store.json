@@ -216,8 +216,11 @@
         "options": [
           "English",
           "Hindi",
-          "Hinglish",
-          "Tamil"
+          "Kannada",
+          "Tamil",
+          "Telugu",
+          "Marathi",
+          "Gujarati"
         ],
         "placeholder": "Select your language"
       }

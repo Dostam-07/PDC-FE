@@ -177,8 +177,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 return (
                   <React.Fragment key={item.id}>
                   {showHistoryLabel && (
-                    <div className="px-3.5 pt-2 pb-1 text-[10px] font-sans font-semibold uppercase tracking-wider text-gray-400">
-                      Chat history
+                    <div className="flex items-center justify-between px-3.5 pt-2.5 pb-1">
+                      <span className="text-[10px] font-sans font-semibold uppercase tracking-wider text-gray-400">
+                        Chat history
+                      </span>
+                      <span className="text-[10px] text-gray-400">
+                        {conversations.length} design{conversations.length === 1 ? '' : 's'}
+                      </span>
                     </div>
                   )}
                   <button

@@ -40,7 +40,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const [convToDelete, setConvToDelete] = useState<{ id: string; title: string } | null>(null);
 
@@ -53,7 +52,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const handleStartNew = () => {
     startNewChat();
-    setSearchQuery('');
     if (window.innerWidth < 1024) {
       onClose();
     }
@@ -80,14 +78,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setEditTitle('');
   };
 
-  // Filter conversations in real-time by search query
-  const filteredConversations = useMemo(() => {
-    if (!searchQuery.trim()) return conversations;
-    const q = searchQuery.toLowerCase().trim();
-    return conversations.filter(c => 
-      c.title.toLowerCase().includes(q)
-    );
-  }, [conversations, searchQuery]);
+  // Conversation list (search lives in the Ctrl+K popup now)
+  const filteredConversations = conversations;
 
   return (
     <>
@@ -263,36 +255,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>{creatingNewChat ? 'Creating…' : 'New Conversation'}</span>
           </button>
 
-          {/* Search / Filter Input - Always accessible */}
-          <div className="relative flex items-center">
-            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search conversations..."
-              className="w-full pl-8 pr-12 py-1.5 text-xs bg-gray-50/80 hover:bg-white focus:bg-white border border-gray-200/90 focus:border-purple-400 focus:ring-2 focus:ring-purple-100 rounded-lg text-gray-800 placeholder-gray-400 focus:outline-none transition-all"
-            />
-            {onOpenSearch && !searchQuery && (
-              <button
-                type="button"
-                onClick={onOpenSearch}
-                className="absolute right-2 px-1.5 py-0.5 text-[9.5px] font-mono text-gray-400 hover:text-purple-700 bg-gray-100 hover:bg-purple-50 rounded border border-gray-200/80 transition-colors cursor-pointer"
-                title="Open Command Palette (Ctrl+K)"
-              >
-                Ctrl K
-              </button>
-            )}
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 text-gray-400 hover:text-gray-600 p-0.5 cursor-pointer"
-                title="Clear search"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+          {/* Search launcher: opens the search popup (like Claude's sidebar search) */}
+          <button
+            type="button"
+            onClick={onOpenSearch || onToggleOpen}
+            className="w-full flex items-center gap-2 pl-2.5 pr-2 py-1.5 text-xs bg-gray-50/80 hover:bg-white border border-gray-200/90 hover:border-purple-300 text-gray-600 hover:text-purple-800 rounded-lg transition-all cursor-pointer group"
+            title="Search conversations (Ctrl+K)"
+          >
+            <Search className="w-3.5 h-3.5 text-gray-400 group-hover:text-purple-600 shrink-0" />
+            <span className="flex-1 text-left font-medium">Search</span>
+            <span className="px-1.5 py-0.5 text-[9.5px] font-mono text-gray-400 group-hover:text-purple-700 bg-gray-100 group-hover:bg-purple-50 rounded border border-gray-200/80 transition-colors">
+              Ctrl K
+            </span>
+          </button>
         </div>
 
         {/* Recents Section Header */}
@@ -307,11 +282,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {filteredConversations.length === 0 ? (
             <div className="p-4 text-center text-xs text-gray-400 space-y-1.5 animate-fade-in">
               <FolderOpen className="w-6 h-6 mx-auto text-gray-300 stroke-[1.5]" />
-              <p className="font-medium text-gray-500">
-                {searchQuery ? 'No matching conversations' : 'No conversations yet'}
-              </p>
+              <p className="font-medium text-gray-500">No conversations yet</p>
               <p className="text-[11px] text-gray-400 leading-normal">
-                {searchQuery ? `Try clearing "${searchQuery}"` : 'Click "+ New Conversation" to start.'}
+                Click "+ New Conversation" to start.
               </p>
             </div>
           ) : (

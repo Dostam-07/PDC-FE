@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CornerDownRight, Lightbulb } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
+import { getLocalizedText, SupportedLanguage } from '../../utils/i18n';
 import { InputBar } from './InputBar';
 import { DocumentUploadModal } from '../document/DocumentUploadModal';
 
@@ -30,7 +31,10 @@ export const WelcomeHomeView: React.FC = () => {
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
 
   const firstName = user?.name?.trim()?.split(/\s+/)[0] || '';
-  const welcomeHeading = firstName ? `Welcome, ${firstName}!` : 'Welcome!';
+  const currentLang = (user?.language || 'English') as SupportedLanguage;
+  const welcomeHeading = firstName
+    ? getLocalizedText('welcome.greetingName', currentLang, { NAME: firstName })
+    : getLocalizedText('welcome.title', currentLang);
 
   return (
     <div className="flex-1 h-full overflow-y-auto bg-[#fafafb] flex flex-col items-center justify-center px-4 sm:px-8 py-10 animate-fade-in">
@@ -40,7 +44,7 @@ export const WelcomeHomeView: React.FC = () => {
           {welcomeHeading}
         </h1>
         <p className="text-[13.5px] sm:text-[15px] text-gray-600 font-sans mt-2 text-center sm:whitespace-nowrap leading-relaxed">
-          Hi! I&apos;m your Programme Design Companion, I can help you with Designing programs
+          {getLocalizedText('welcome.intro', currentLang)}
         </p>
 
         {/* Centered Pill Input Bar */}
@@ -55,7 +59,7 @@ export const WelcomeHomeView: React.FC = () => {
         <div className="w-full max-w-[820px] mt-6">
           <div className="flex items-center gap-1.5 text-[12px] font-semibold text-gray-700 mb-3 px-1">
             <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span>Quick start suggestions</span>
+            <span>{getLocalizedText('welcome.quickStart', currentLang)}</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2.5">

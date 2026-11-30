@@ -502,7 +502,7 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
                 title={sending ? 'Generating response...' : 'Send message (Enter)'}
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>Send</span>
+                <span>{getLocalizedText('app.send', currentLang)}</span>
               </button>
             ) : (
               <button

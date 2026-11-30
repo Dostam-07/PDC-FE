@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
-  Search, Plus, CornerDownLeft, FileText
+  Search, Plus, CornerDownLeft, FileText, X
 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 
@@ -43,6 +43,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       }, 50);
     }
   }, [isOpen]);
+
+  // Esc always closes the popup, whatever element has focus
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isOpen, onClose]);
 
   // Keep the palette focused: one action (new chat) + searchable chat history
   const allItems = useMemo<PaletteItem[]>(() => {
@@ -153,10 +166,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             placeholder="Search your conversations, or start a new one..."
             className="flex-1 text-sm bg-transparent border-0 focus:outline-none text-gray-800 placeholder-gray-400 font-normal"
           />
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <kbd className="px-1.5 py-0.5 text-[10px] font-mono text-gray-500 bg-gray-100 border border-gray-200 rounded">
               Esc
             </kbd>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+              title="Close (Esc)"
+              aria-label="Close search"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
 

@@ -208,7 +208,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* A. MOBILE / PWA RESPONSIVE HEADER BAR (Screen < 1024px)   */}
       {/* ======================================================== */}
       <div className="flex lg:hidden w-full items-center justify-between px-2.5 gap-2">
-        {/* Left: Sidebar toggle + Compact Brand */}
+        {/* Left: Sidebar (burger) toggle - brand lives in the drawer on phones */}
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={onToggleSidebar}
@@ -218,16 +218,9 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Menu className="w-5 h-5 text-gray-700" />
           </button>
-
-          <div className="flex items-center gap-2">
-            <img src="/pdc-logo-mark.png" alt="Program Design Companion" className="h-5 w-auto object-contain shrink-0" />
-            <span className="font-semibold text-[13px] text-gray-900 tracking-tight hidden sm:inline">
-              Program Design Companion
-            </span>
-          </div>
         </div>
 
-        {/* Center: Compact Mobile Segment Switcher (Chat | Framework) */}
+        {/* Center: Compact Mobile Segment Switcher (Chat | Program Design) */}
         {!isWelcomeMode && (
           <div className="flex items-center bg-gray-100/90 p-0.5 rounded-lg text-xs shrink-0 shadow-2xs border border-gray-200/50">
             <button
@@ -248,13 +241,13 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'text-gray-500 hover:text-gray-900'
               }`}
             >
-              Framework
+              Program Design
             </button>
           </div>
         )}
 
-        {/* Right: Download CTA */}
-        {!isWelcomeMode && (
+        {/* Right: Download CTA - only inside Program Design (framework) view */}
+        {!isWelcomeMode && activeMobileTab === 'framework' && (
           <div className="shrink-0 flex items-center gap-1.5">
             {renderDownloadCTA()}
           </div>

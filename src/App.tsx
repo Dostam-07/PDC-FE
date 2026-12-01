@@ -32,6 +32,8 @@ const MainAppContent: React.FC = () => {
     setFeedbackModalMessageId,
     notice,
     setNotice,
+    startNewChat,
+    creatingNewChat,
   } = useChat();
 
   // Indic Line-Height Guard (Pillar 4 Quick Win)
@@ -318,6 +320,12 @@ const MainAppContent: React.FC = () => {
         onOpenDownload={() => {
           setIsExportModalOpen(true);
         }}
+        onStartNewChat={() => {
+          // Start a fresh chat from the mobile header
+          startNewChat();
+          setActiveMobileTab('chat');
+        }}
+        creatingNewChat={creatingNewChat}
       />
 
       <div className="flex-1 flex overflow-hidden relative">

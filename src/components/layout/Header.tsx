@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Menu, Maximize2, Minimize2, Download, PanelLeftClose, PanelLeft, ChevronDown, CheckCircle2, Clock, Sparkles } from 'lucide-react';
+import { Menu, Plus, Maximize2, Minimize2, Download, PanelLeftClose, PanelLeft, ChevronDown, CheckCircle2, Clock, Sparkles } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { SupportedLanguage, getLocalizedText } from '../../utils/i18n';
 import { VersionControlDropdown } from '../framework/VersionControlDropdown';
@@ -26,6 +26,8 @@ interface HeaderProps {
   totalSections?: number;
   progressPercent?: number;
   onOpenDownload?: (format?: 'pdf' | 'docx' | 'csv') => void;
+  onStartNewChat?: () => void;
+  creatingNewChat?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -48,6 +50,8 @@ export const Header: React.FC<HeaderProps> = ({
   totalSections = 7,
   progressPercent = 0,
   onOpenDownload,
+  onStartNewChat,
+  creatingNewChat = false,
 }) => {
   const { user } = useAuth();
   const currentLang = (user?.language || 'English') as SupportedLanguage;
@@ -246,10 +250,23 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Right: Download CTA - only inside Program Design (framework) view */}
-        {!isWelcomeMode && activeMobileTab === 'framework' && (
+        {/* Right: New chat (+) on the Chat tab, Download inside Program Design */}
+        {!isWelcomeMode && (
           <div className="shrink-0 flex items-center gap-1.5">
-            {renderDownloadCTA()}
+            {activeMobileTab === 'framework' ? (
+              renderDownloadCTA()
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartNewChat?.()}
+                disabled={creatingNewChat}
+                className="p-1.5 rounded-lg text-purple-700 bg-purple-50 hover:bg-purple-100 transition-colors cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-wait"
+                title="New conversation"
+                aria-label="New conversation"
+              >
+                <Plus className="w-4 h-4 stroke-[2.4]" />
+              </button>
+            )}
           </div>
         )}
       </div>

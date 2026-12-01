@@ -815,6 +815,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
+    // A blank document may already exist elsewhere in the list - open that one
+    // instead of piling up more empty "New Document" entries.
+    const existingBlank = conversations.find(
+      c => c.id !== activeConversation?.id && !getDeletedConversationIds().has(c.id) && isBlankConversation(c)
+    );
+    if (existingBlank) {
+      selectConversation(existingBlank.id);
+      setNotice(null);
+      setTimeout(() => setNotice('You already have an empty document - opening it for you.'), 30);
+      return;
+    }
+
     newChatPendingRef.current = true;
     setSending(true);
     setCreatingNewChat(true);

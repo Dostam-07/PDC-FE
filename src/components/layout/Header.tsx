@@ -212,14 +212,11 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={onToggleSidebar}
-            className="p-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer active:scale-95"
-            title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            className="p-1.5 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer active:scale-95"
+            title="Open menu"
+            aria-label="Open menu"
           >
-            {isSidebarOpen ? (
-              <PanelLeftClose className="w-4 h-4 text-gray-700" />
-            ) : (
-              <PanelLeft className="w-4 h-4 text-gray-700" />
-            )}
+            <Menu className="w-5 h-5 text-gray-700" />
           </button>
 
           <div className="flex items-center gap-2">

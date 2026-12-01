@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { 
   Plus, Trash2, RotateCcw, Pencil, Check, X, Search, FileText, 
-  CheckCircle2, Sparkles, FolderOpen, PanelLeftClose, Clock, Languages, LogOut, ChevronsUpDown, User
+  CheckCircle2, Sparkles, FolderOpen, Clock, Languages, LogOut, ChevronsUpDown, User
 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 import { useAuth } from '../../context/AuthContext';
@@ -233,14 +233,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             : 'hidden w-0 border-r-0 opacity-0 pointer-events-none'
         }`}
       >
-        {/* Top Header: Mobile Close button only if on mobile, clean flush top for desktop */}
-        <div className="lg:hidden flex items-center justify-end px-3 pt-2">
+        {/* Top Header: Mobile Close (cross) button - drawer only on small screens */}
+        <div className="lg:hidden flex items-center justify-end px-3 pt-2 pb-0.5">
           <button
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-700 hover:bg-gray-100 p-1.5 rounded-md transition-colors cursor-pointer"
-            title="Close sidebar"
+            className="text-gray-500 hover:text-gray-900 hover:bg-gray-100 p-1.5 rounded-md transition-colors cursor-pointer"
+            title="Close menu"
+            aria-label="Close menu"
           >
-            <PanelLeftClose className="w-4 h-4" />
+            <X className="w-4.5 h-4.5" />
           </button>
         </div>
 

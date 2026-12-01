@@ -96,11 +96,25 @@ export const LFAMatrixView: React.FC<LFAMatrixViewProps> = ({ matrix }) => {
           </div>
         </div>
 
-        {/* 3. Outputs & Key Activities Section */}
+        {/* 3. Key Activities & Outputs Section (causal flow: activity → output) */}
         <div className="pt-6 grid sm:grid-cols-2 gap-6">
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-brand-400 flex items-center gap-2 mb-3">
-              <FileText className="w-4 h-4" /> 3. Concrete Outputs
+              <Layers className="w-4 h-4" /> 3. Key Activities & Process Metrics
+            </h4>
+            <div className="space-y-2.5">
+              {(matrix.activities || []).map((act, idx) => (
+                <div key={act.id || idx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 text-xs space-y-1">
+                  <div className="text-white font-medium">{act.description}</div>
+                  <div className="text-[11px] text-amber-300 font-mono italic">{act.metric}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-brand-400 flex items-center gap-2 mb-3">
+              <FileText className="w-4 h-4" /> 4. Concrete Outputs
             </h4>
             <div className="space-y-2.5">
               {(matrix.outputs || []).map((op, idx) => (
@@ -109,20 +123,6 @@ export const LFAMatrixView: React.FC<LFAMatrixViewProps> = ({ matrix }) => {
                   <div className="text-[11px] text-teal-300 font-mono italic">
                     Output indicator: {getOutputIndicator(op, undefined, 'schools')}
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-brand-400 flex items-center gap-2 mb-3">
-              <Layers className="w-4 h-4" /> 4. Key Activities & Process Metrics
-            </h4>
-            <div className="space-y-2.5">
-              {(matrix.activities || []).map((act, idx) => (
-                <div key={act.id || idx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 text-xs space-y-1">
-                  <div className="text-white font-medium">{act.description}</div>
-                  <div className="text-[11px] text-amber-300 font-mono italic">{act.metric}</div>
                 </div>
               ))}
             </div>

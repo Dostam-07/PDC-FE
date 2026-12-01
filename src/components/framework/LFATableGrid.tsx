@@ -340,7 +340,7 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
 ---
 ### Logical Framework Matrix
 
-| Impact Statement | Impact Indicators | Stake Holder | Outcomes | Outcome Indicators | Outputs | Output Indicators | Activities | Inputs |
+| Impact Statement | Impact Indicators | Stake Holder | Outcomes | Outcome Indicators | Activities | Outputs | Output Indicators | Inputs |
 |---|---|---|---|---|---|---|---|---|
 `;
 
@@ -348,7 +348,7 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
       const impactCell = idx === 0 ? (matrix.impact?.statement || '').replace(/\n+/g, ' ') : '"';
       const impactIndCell = idx === 0 ? parsedImpactIndicators.join('; ') : '"';
       const actorCell = r.isFirstInActor ? r.actor : '"';
-      md += `| ${impactCell} | ${impactIndCell} | **${actorCell}** | ${r.outcome.statement} | ${r.indicator} | ${r.output.statement} | ${r.outputIndicator} | ${r.activity} | ${r.input} |\n`;
+      md += `| ${impactCell} | ${impactIndCell} | **${actorCell}** | ${r.outcome.statement} | ${r.indicator} | ${r.activity} | ${r.output.statement} | ${r.outputIndicator} | ${r.input} |\n`;
     });
 
     navigator.clipboard.writeText(md.trim());
@@ -388,7 +388,7 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
               Logical Framework Matrix
             </h4>
             <span className="text-[11px] text-gray-500">
-              Tabular Results Chain: Impact, Outcomes, Outputs, Activities & Inputs
+              Tabular Results Chain: Impact, Outcomes, Activities, Outputs &amp; Inputs
             </span>
           </div>
         </div>
@@ -478,6 +478,12 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
                   <span>Outcome Indicators</span>
                 </div>
               </th>
+              <th className="py-3 px-3.5 border-r border-gray-200/80 w-[12%]">
+                <div className="flex items-center gap-1.5 text-blue-800">
+                  <Layers className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span>Activities</span>
+                </div>
+              </th>
               <th className="py-3 px-3.5 border-r border-gray-200/80 w-[15%]">
                 <div className="flex items-center gap-1.5 text-teal-800">
                   <Box className="w-3.5 h-3.5 text-teal-600 shrink-0" />
@@ -488,12 +494,6 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
                 <div className="flex items-center gap-1.5 text-teal-800">
                   <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                   <span>Output Indicators</span>
-                </div>
-              </th>
-              <th className="py-3 px-3.5 border-r border-gray-200/80 w-[12%]">
-                <div className="flex items-center gap-1.5 text-blue-800">
-                  <Layers className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span>Activities</span>
                 </div>
               </th>
               <th className="py-3 px-3.5 w-[8%]">
@@ -574,7 +574,14 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
                     )}
                   </td>
 
-                  {/* 6. Outputs */}
+                  {/* 6. Activities */}
+                  <td className="py-3.5 px-3.5 border-r border-gray-200/80 align-top text-gray-800 text-xs leading-relaxed">
+                    <div className="text-[11.5px] text-gray-700">
+                      {row.activity}
+                    </div>
+                  </td>
+
+                  {/* 7. Outputs */}
                   <td className="py-3.5 px-3.5 border-r border-gray-200/80 align-top text-gray-900 text-xs leading-relaxed">
                     <div className="flex items-start gap-1.5">
                       <Box className="w-3 h-3 text-teal-600 shrink-0 mt-0.5" />
@@ -584,7 +591,7 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
                     </div>
                   </td>
 
-                  {/* 7. Output Indicators */}
+                  {/* 8. Output Indicators */}
                   <td className="py-3.5 px-3.5 border-r border-gray-200/80 align-top text-gray-700 text-xs leading-relaxed">
                     <div className="text-[11.5px] text-gray-700 font-medium">
                       {row.outputIndicator}
@@ -595,13 +602,6 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
                         {row.output.meansOfVerification}
                       </div>
                     )}
-                  </td>
-
-                  {/* 8. Activities */}
-                  <td className="py-3.5 px-3.5 border-r border-gray-200/80 align-top text-gray-800 text-xs leading-relaxed">
-                    <div className="text-[11.5px] text-gray-700">
-                      {row.activity}
-                    </div>
                   </td>
 
                   {/* 9. Inputs */}

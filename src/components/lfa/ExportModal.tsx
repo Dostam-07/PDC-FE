@@ -54,22 +54,31 @@ export const ExportModal: React.FC<ExportModalProps> = ({ matrix, isOpen, onClos
               ? `Risk: ${matrix.risks[idx].risk} (Mitigation: ${matrix.risks[idx].mitigation})`
               : '',
           ]),
-          ...(matrix.outputs || []).map((op, idx) => [
-            `3. Output ${idx + 1}`,
-            op.statement,
-            getOutputIndicator(op, undefined, 'schools'),
-            op.meansOfVerification || 'Delivery receipts, school visit logs & programme dashboards',
-            'Vendor delivery timelines adhere to scheduled dates',
-          ]),
           ...(matrix.activities || []).map((act, idx) => [
-            `4. Activity ${idx + 1}`,
+            `3. Activity ${idx + 1}`,
             act.description,
             act.metric || 'Milestone progress targets',
             'District PMU registers & timesheets',
             idx === 0 ? `Resources: ${(matrix.resources || []).join(', ') || 'Standard training & diagnostic materials'}` : '',
           ]),
+          ...(matrix.outputs || []).map((op, idx) => [
+            `4. Output ${idx + 1}`,
+            op.statement,
+            getOutputIndicator(op, undefined, 'schools'),
+            op.meansOfVerification || 'Delivery receipts, school visit logs & programme dashboards',
+            'Vendor delivery timelines adhere to scheduled dates',
+          ]),
+          ...(matrix.resources && matrix.resources.length > 0
+            ? [[
+                '5. Inputs / Resources',
+                matrix.resources.join(', '),
+                'Resources mobilised and available on schedule',
+                'Budget utilisation reports & procurement records',
+                '',
+              ]]
+            : []),
           ...(matrix.assumptions || []).map((a, idx) => [
-            `5. Assumption ${idx + 1}`,
+            `6. Assumption ${idx + 1}`,
             a,
             '',
             '',

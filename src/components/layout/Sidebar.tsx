@@ -1,7 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Plus, Trash2, RotateCcw, Pencil, Check, X, Search, FileText, 
-  CheckCircle2, Sparkles, FolderOpen, Clock, Languages, LogOut, ChevronsUpDown, User
+  CheckCircle2, Sparkles, FolderOpen, Clock, Languages, LogOut, ChevronsUpDown, User, MoreVertical
 } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 import { useAuth } from '../../context/AuthContext';
@@ -42,6 +42,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [editTitle, setEditTitle] = useState('');
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const [convToDelete, setConvToDelete] = useState<{ id: string; title: string } | null>(null);
+  // Mobile kebab menu: which conversation row has its actions open
+  const [menuConvId, setMenuConvId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!menuConvId) return;
+    const close = () => setMenuConvId(null);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('touchstart', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('touchstart', close);
+    };
+  }, [menuConvId]);
 
   const handleSelectConv = (id: string) => {
     selectConversation(id);
@@ -368,8 +381,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   </div>
 
-                  {/* Hover Quick Action Buttons: floating on hover right over the end */}
-                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto bg-white/95 border border-gray-200/90 shadow-2xs rounded-lg p-0.5 z-10">
+                  {/* Hover Quick Action Buttons: floating on hover right over the end (desktop) */}
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 hidden lg:flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto bg-white/95 border border-gray-200/90 shadow-2xs rounded-lg p-0.5 z-10">
                     <button
                       type="button"
                       onClick={(e) => handleStartRename(e, conv.id, conv.title)}
@@ -390,6 +403,50 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
+                  </div>
+
+                  {/* Mobile kebab menu (hover is not available on touch) */}
+                  <div className="lg:hidden shrink-0 relative" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuConvId(prev => (prev === conv.id ? null : conv.id));
+                      }}
+                      className="p-1.5 rounded-md text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer active:scale-95"
+                      title="More actions"
+                      aria-label="More actions"
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+
+                    {menuConvId === conv.id && (
+                      <div className="absolute right-0 top-full mt-1 z-30 w-36 bg-white border border-gray-200/90 rounded-xl shadow-xl p-1 animate-fade-in">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            setMenuConvId(null);
+                            handleStartRename(e, conv.id, conv.title);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-gray-700 hover:bg-purple-50 hover:text-purple-800 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMenuConvId(null);
+                            setConvToDelete({ id: conv.id, title: cleanTitle });
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               );

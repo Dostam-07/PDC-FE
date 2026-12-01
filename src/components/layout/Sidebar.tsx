@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Plus, Trash2, RotateCcw, Pencil, Check, X, Search, FileText, 
   CheckCircle2, Sparkles, FolderOpen, Clock, Languages, LogOut, ChevronsUpDown, User, MoreVertical
@@ -42,15 +42,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [editTitle, setEditTitle] = useState('');
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const [convToDelete, setConvToDelete] = useState<{ id: string; title: string } | null>(null);
-  // Mobile kebab menu: which conversation row has its actions open
+  // Mobile kebab menu: which conversation row has its actions open (fixed position so it is never clipped)
   const [menuConvId, setMenuConvId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!menuConvId) return;
-    const close = () => setMenuConvId(null);
-    document.addEventListener('mousedown', close);
-    document.addEventListener('touchstart', close);
+    const close = (e: Event) => {
+      const target = e.target as Node | null;
+      // Taps inside the menu must reach their own buttons; the kebab toggles itself.
+      if (target && menuRef.current && menuRef.current.contains(target)) return;
+      if (target && (target as HTMLElement).closest?.('[aria-label="More actions"]')) return;
+      setMenuConvId(null);
+    };
+    // Defer so the opening tap does not immediately close the menu
+    const t = window.setTimeout(() => {
+      document.addEventListener('mousedown', close);
+      document.addEventListener('touchstart', close);
+    }, 0);
     return () => {
+      window.clearTimeout(t);
       document.removeEventListener('mousedown', close);
       document.removeEventListener('touchstart', close);
     };
@@ -356,7 +368,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               return (
                 <div
                   key={conv.id}
-                  className={`w-full group rounded-xl px-2.5 py-2 transition-all flex items-center justify-between cursor-pointer border relative overflow-hidden ${
+                  className={`w-full group rounded-xl px-2.5 py-2 transition-all flex items-center justify-between cursor-pointer border relative ${
                     isActive
                       ? 'bg-purple-50/80 border-purple-200 text-purple-950 font-medium'
                       : 'border-transparent hover:bg-gray-50 text-gray-600 hover:text-gray-900'
@@ -411,7 +423,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setMenuConvId(prev => (prev === conv.id ? null : conv.id));
+                        if (menuConvId === conv.id) {
+                          setMenuConvId(null);
+                          return;
+                        }
+                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        const menuWidth = 144;
+                        setMenuPos({
+                          top: rect.bottom + 4,
+                          left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
+                        });
+                        setMenuConvId(conv.id);
                       }}
                       className="p-1.5 rounded-md text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer active:scale-95"
                       title="More actions"
@@ -421,7 +443,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </button>
 
                     {menuConvId === conv.id && (
-                      <div className="absolute right-0 top-full mt-1 z-30 w-36 bg-white border border-gray-200/90 rounded-xl shadow-xl p-1 animate-fade-in">
+                      <div
+                        ref={menuRef}
+                        className="fixed z-[60] w-36 bg-white border border-gray-200/90 rounded-xl shadow-xl p-1 animate-fade-in"
+                        style={{ top: `${menuPos.top}px`, left: `${menuPos.left}px` }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <button
                           type="button"
                           onClick={(e) => {

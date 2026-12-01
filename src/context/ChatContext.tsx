@@ -1474,14 +1474,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateLFAMatrix(updatedMat, `Selected ${selectedIndicators.length} Impact Indicator${selectedIndicators.length > 1 ? 's' : ''}`, false);
     }
 
-    const userSelectionMsg: ChatMessage | null = selectedIndicators && selectedIndicators.length > 0
-      ? {
-          id: `msg-user-indicators-${Date.now()}`,
-          sender: 'user',
-          text: `Selected Impact Indicators:\n${selectedIndicators.map(ind => `• ${ind}`).join('\n')}`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        }
-      : null;
+    // The "Selected Impact Indicators" user message is added when the card is dismissed
+    // (immediately on Done), so it is not duplicated here.
 
     const stakeholdersMsg: ChatMessage = {
       id: `msg-stakeholders-${Date.now()}`,
@@ -1522,9 +1516,41 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
         messages: [
           ...cleanedMessages,
-          ...(userSelectionMsg ? [userSelectionMsg] : []),
           stakeholdersMsg,
         ],
+      };
+    });
+  };
+
+  /**
+   * Removes an interactive impact-indicator card straight away, so the chat reads
+   * "Done"/"Skip" instantly while the framework generation continues in the background.
+   */
+  const dismissImpactIndicatorsCard = (
+    convId: string,
+    selectedIndicators?: string[] | null
+  ) => {
+    const userMsg: ChatMessage | null = selectedIndicators && selectedIndicators.length > 0
+      ? {
+          id: `msg-user-indicators-${Date.now()}`,
+          sender: 'user',
+          text: `Selected Impact Indicators:\n${selectedIndicators.map(ind => `• ${ind}`).join('\n')}`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        }
+      : null;
+
+    setActiveConversation(prev => {
+      if (!prev || prev.id !== convId) return prev;
+      const alreadyDismissed = !prev.messages.some(m => m.specificOutput?.type === 'impact_indicators_selection');
+      if (alreadyDismissed) return prev;
+      const cleanedMessages = prev.messages.map(m =>
+        m.specificOutput?.type === 'impact_indicators_selection'
+          ? { ...m, specificOutput: undefined }
+          : m
+      );
+      return {
+        ...prev,
+        messages: userMsg ? [...cleanedMessages, userMsg] : cleanedMessages,
       };
     });
   };
@@ -1532,6 +1558,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const confirmImpactIndicators = async (selectedIndicators: string[]) => {
     if (!activeConversation) return;
     const targetConvId = activeConversation.id;
+    // Dismiss the card immediately: the user is done choosing.
+    dismissImpactIndicatorsCard(targetConvId, selectedIndicators);
     setSending(true);
     try {
       await new Promise<void>(resolve => setTimeout(resolve, 3200 + Math.floor(Math.random() * 1200)));
@@ -1544,6 +1572,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const skipImpactIndicators = async () => {
     if (!activeConversation) return;
     const targetConvId = activeConversation.id;
+    // Dismiss the card immediately: skipping is a decision too.
+    dismissImpactIndicatorsCard(targetConvId, null);
     setSending(true);
     try {
       await new Promise<void>(resolve => setTimeout(resolve, 3000 + Math.floor(Math.random() * 1000)));

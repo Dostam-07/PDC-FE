@@ -6,16 +6,40 @@ import { deriveOutputIndicator } from '../utils/outputIndicators';
 import { detectStateInText } from '../utils/contextProbing';
 
 const ACTOR_STORAGE_KEY = 'pdc.actor.v1';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Backend requires `X-PDC-Actor` to be a real UUID. Over plain http on a LAN
+ * address the page is not a secure context, so `crypto.randomUUID` is missing -
+ * that used to produce "actor-..." ids which the API rejects with HTTP 422.
+ */
+export function createActorUuid(): string {
+  const c = typeof crypto !== 'undefined' ? crypto : undefined;
+  if (c && typeof c.randomUUID === 'function') {
+    return c.randomUUID();
+  }
+
+  const bytes = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === 'function') {
+    c.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+
+  // RFC 4122 version 4
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 export function getOrCreateActorId(): string {
-  if (typeof window === 'undefined') return 'default-actor';
+  if (typeof window === 'undefined') return '00000000-0000-4000-8000-000000000000';
   let actorId = localStorage.getItem(ACTOR_STORAGE_KEY);
-  if (!actorId) {
-    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-      actorId = crypto.randomUUID();
-    } else {
-      actorId = 'actor-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9);
-    }
+  // Migrate legacy / malformed ids (e.g. "actor-1764...-abc") to a valid UUID
+  if (!actorId || !UUID_RE.test(actorId)) {
+    actorId = createActorUuid();
     localStorage.setItem(ACTOR_STORAGE_KEY, actorId);
   }
   return actorId;

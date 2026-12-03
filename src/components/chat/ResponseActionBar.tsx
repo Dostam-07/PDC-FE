@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Copy, ThumbsUp, ThumbsDown, Volume2, Check } from 'lucide-react';
+import { Copy, ThumbsUp, ThumbsDown, Volume2, VolumeX, Check } from 'lucide-react';
 import { SourceCitation } from '../../types/chat';
-import { speakText } from '../../services/speech';
+import { toggleSpeech, useSpeechState, SPEECH_LANG } from '../../services/speech';
 import { useChat } from '../../context/ChatContext';
 import { SourceCitationPill } from './SourceCitationPill';
 import { getDefaultSources } from '../../utils/sourceCitations';
+import { useAuth } from '../../context/AuthContext';
+import { normalizeLanguage } from '../../utils/i18n';
 
 interface ResponseActionBarProps {
   messageId: string;
@@ -22,8 +24,12 @@ export const ResponseActionBar: React.FC<ResponseActionBarProps> = ({
   onToast,
 }) => {
   const { setActiveSources, activeConversation } = useChat();
+  const { user } = useAuth();
+  const currentLang = normalizeLanguage(user?.language);
   const [copied, setCopied] = useState(false);
   const [activeThumb, setActiveThumb] = useState<'up' | 'down' | null>(null);
+  const { speaking: speechPlaying, text: speechTextPlaying } = useSpeechState();
+  const speechActive = speechPlaying && speechTextPlaying === (text || '').replace(/[*#_`]/g, '').trim();
 
   const handleCopy = async () => {
     try {
@@ -88,13 +94,18 @@ export const ResponseActionBar: React.FC<ResponseActionBarProps> = ({
           <ThumbsDown className="w-3 h-3" />
         </button>
 
-        {/* Audio TTS */}
+        {/* Audio TTS: toggles play / stop */}
         <button
-          onClick={() => speakText(text)}
-          className="p-1 rounded hover:bg-gray-100 hover:text-gray-700 transition-colors cursor-pointer"
-          title="Listen to response"
+          onClick={() => toggleSpeech(text, SPEECH_LANG[currentLang])}
+          className={`p-1 rounded transition-colors cursor-pointer ${
+            speechActive ? 'bg-purple-50 text-purple-700' : 'hover:bg-gray-100 hover:text-gray-700'
+          }`}
+          title={speechActive ? 'Stop reading' : 'Listen to response'}
+          aria-label={speechActive ? 'Stop reading' : 'Listen to response'}
         >
-          <Volume2 className="w-3 h-3 text-purple-600" />
+          {speechActive
+            ? <VolumeX className="w-3 h-3 text-purple-700" />
+            : <Volume2 className="w-3 h-3 text-purple-600" />}
         </button>
       </div>
 

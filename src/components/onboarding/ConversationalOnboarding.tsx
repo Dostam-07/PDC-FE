@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Volume2, Mic, Compass, ArrowRight, Check } from 'lucide-react';
+import { Volume2, VolumeX, Mic, Compass, ArrowRight, Check } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { speakText, createSpeechRecognition } from '../../services/speech';
+import { normalizeLanguage } from '../../utils/i18n';
+import { speakText, toggleSpeech, useSpeechState, SPEECH_LANG, createSpeechRecognition } from '../../services/speech';
 
 export const ConversationalOnboarding: React.FC = () => {
   const { user, completeOnboarding } = useAuth();
@@ -49,6 +50,10 @@ export const ConversationalOnboarding: React.FC = () => {
   if (!user || user.onboarded) return null;
 
   const currentQ = questions[step];
+  const currentLang = normalizeLanguage(answers.language || user?.language);
+  const { speaking: speechPlaying, text: speechTextPlaying } = useSpeechState();
+  const questionSpeaking =
+    speechPlaying && speechTextPlaying === (currentQ.question || '').replace(/[*#_`]/g, '').trim();
 
   const handleNext = (value: string) => {
     const val = value || currentInput;
@@ -116,11 +121,16 @@ export const ConversationalOnboarding: React.FC = () => {
               {currentQ.question}
 
               <button
-                onClick={() => speakText(currentQ.question)}
-                title="Listen to question"
-                className="mt-3 flex items-center gap-1.5 text-xs text-brand-400 hover:text-brand-300 transition-colors font-medium"
+                onClick={() => toggleSpeech(currentQ.question, SPEECH_LANG[currentLang])}
+                title={questionSpeaking ? 'Stop reading' : 'Listen to question'}
+                aria-label={questionSpeaking ? 'Stop reading' : 'Listen to question'}
+                className={`mt-3 flex items-center gap-1.5 text-xs transition-colors font-medium cursor-pointer ${
+                  questionSpeaking ? 'text-purple-600 hover:text-purple-500' : 'text-brand-400 hover:text-brand-300'
+                }`}
               >
-                <Volume2 className="w-3.5 h-3.5" /> Listen (TTS)
+                {questionSpeaking
+                  ? <><VolumeX className="w-3.5 h-3.5" /> Stop</>
+                  : <><Volume2 className="w-3.5 h-3.5" /> Listen (TTS)</>}
               </button>
             </div>
           </div>

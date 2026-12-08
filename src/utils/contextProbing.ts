@@ -28,7 +28,7 @@ export const INDIAN_STATES_AND_UTS = [
 ];
 
 export const REGIONAL_SCOPES = [
-  'National', 'Pan-India', 'All-India', 'Multi-State', 'Central'
+  'India', 'Nationwide', 'National', 'Pan-India', 'All-India', 'Multi-State', 'Central'
 ];
 
 export function detectStateInText(text: string): string | null {

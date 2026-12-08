@@ -1,5 +1,5 @@
-import React from 'react';
-import { Sparkles, FileText, CheckCircle2, ArrowRight } from 'lucide-react';
+import React, { useState } from 'react';
+import { Sparkles, FileText, CheckCircle2, ArrowRight, Check } from 'lucide-react';
 import { ChatMessage } from '../../types/chat';
 import { ResponseActionBar } from './ResponseActionBar';
 import { ProactiveImprovementCard } from '../lfa/ProactiveImprovementCard';
@@ -7,7 +7,6 @@ import { MarkdownContent } from './MarkdownContent';
 import { ImpactReviewCard } from './ImpactReviewCard';
 import { GeneratingProgressCard } from './GeneratingProgressCard';
 import { useChat } from '../../context/ChatContext';
-import { triggerCelebratoryConfetti } from '../../utils/confetti';
 
 interface MessageItemProps {
   message: ChatMessage;
@@ -24,9 +23,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   onOpenFeedback,
   onToast,
 }) => {
-  const { activeConversation, setActiveSources, setHighlightedRowId, sendMessage } = useChat();
+  const { activeConversation, setActiveSources, setHighlightedRowId, sendMessage, requestFocusSection } = useChat();
+  const [selectedQuickReplies, setSelectedQuickReplies] = useState<string[]>([]);
   const isUser = message.sender === 'user';
-  const isReadyMsg = message.i18nKey === 'lfa.ready' || message.id.startsWith('msg-ready-') || message.text.includes('Your Logical Framework is ready');
 
   // Check if state has already been provided / selected
   const detectedState = activeConversation?.context?.detectedState;
@@ -39,6 +38,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   const messages = activeConversation?.messages || [];
   const msgIndex = messages.findIndex(m => m.id === message.id);
+  const firstLfaMsgId = messages.find(m => Boolean(m.lfaMatrix))?.id;
+  const showLfaSyncBanner = Boolean(message.lfaMatrix && message.id === firstLfaMsgId);
   const hasSubsequentUserMessage = msgIndex !== -1 && messages.slice(msgIndex + 1).some(m => m.sender === 'user');
 
   const isStateProbe = Boolean(
@@ -117,11 +118,24 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           </div>
         )}
 
-        {/* Synced with Logical Framework Notification Pill (Bidirectional hover cue) */}
-        {message.lfaMatrix && (
-          <div 
-            onMouseEnter={() => setHighlightedRowId?.('all-updated')}
-            onMouseLeave={() => setHighlightedRowId?.(null)}
+        {/* Synced with Logical Framework Notification Pill (shown once; clicking highlights canvas) */}
+        {showLfaSyncBanner && (
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              requestFocusSection('section-your-lfa');
+              setHighlightedRowId?.('all-updated');
+              setTimeout(() => setHighlightedRowId?.(null), 3200);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                requestFocusSection('section-your-lfa');
+                setHighlightedRowId?.('all-updated');
+                setTimeout(() => setHighlightedRowId?.(null), 3200);
+              }
+            }}
             className="my-3 p-3 bg-purple-50/70 hover:bg-purple-100/80 border border-purple-200/90 rounded-xl text-xs flex items-center justify-between gap-3 shadow-2xs max-w-xl transition-all cursor-pointer group"
           >
             <div className="flex items-center gap-2.5 text-purple-950 font-medium">
@@ -129,19 +143,6 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               <span>Logical Framework synthesized & synced with canvas</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {isReadyMsg && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerCelebratoryConfetti();
-                  }}
-                  className="px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[10.5px] font-semibold transition-all cursor-pointer flex items-center gap-1 active:scale-95"
-                  title="Celebrate milestone again!"
-                >
-                  <span>🎉 Celebrate</span>
-                </button>
-              )}
               <span className="text-[11px] text-purple-700 font-semibold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
                 Highlight in Canvas <ArrowRight className="w-3.5 h-3.5" />
               </span>
@@ -156,19 +157,89 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           </div>
         )}
 
+        {/* ChatGPT-style Downstream Alignment Nudge */}
+        {message.reviewNudge && (
+          <div className="my-3 pt-2.5 border-t border-gray-100 max-w-xl animate-fade-in space-y-2">
+            <div className="flex items-start gap-2 text-[12.5px] text-gray-700 leading-snug">
+              <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+              <span>{message.reviewNudge.message}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {message.reviewNudge.affectedSections.map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => requestFocusSection(sec.id)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50/80 hover:bg-amber-100 text-amber-900 border border-amber-200/90 text-[11px] font-medium transition-colors cursor-pointer active:scale-95"
+                  title={`Jump to ${sec.label} on the right panel`}
+                >
+                  <span>Check {sec.label}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  const labels = message.reviewNudge!.affectedSections.map(s => s.label).join(', ');
+                  sendMessage(`Please review and align ${labels} with the updated ${message.reviewNudge!.sourceSectionLabel}.`);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11px] font-semibold transition-colors cursor-pointer active:scale-95"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Align all with AI</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Interactive Quick Action Buttons directly in the message (hidden once state is given or replied to) */}
         {!shouldHideQuickReplies && message.quickReplies && message.quickReplies.length > 0 && (
-          <div className="my-3 flex flex-wrap gap-1.5 animate-fade-in max-w-xl">
-            {message.quickReplies.map((reply, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => sendMessage(reply)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 hover:border-purple-300 text-[11.5px] font-medium transition-all shadow-2xs hover:shadow-xs cursor-pointer active:scale-95"
-              >
-                <span>{reply}</span>
-              </button>
-            ))}
+          <div className="my-3 max-w-xl animate-fade-in space-y-1.5">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-gray-400">
+              {message.multiSelectQuickReplies ? 'Suggested quick replies (select one or more)' : 'Suggested quick replies'}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {message.quickReplies.map((reply, idx) => {
+                const isImmediateAction = /^(skip|draft|accept|explore|no,)/i.test(reply.trim());
+                const isMulti = Boolean(message.multiSelectQuickReplies) && !isImmediateAction;
+                const isSelected = isMulti && selectedQuickReplies.includes(reply);
+
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      if (!isMulti) {
+                        sendMessage(reply);
+                        return;
+                      }
+                      setSelectedQuickReplies(prev =>
+                        prev.includes(reply) ? prev.filter(r => r !== reply) : [...prev, reply]
+                      );
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11.5px] font-medium transition-all shadow-2xs hover:shadow-xs cursor-pointer active:scale-95 ${
+                      isSelected
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'bg-white hover:bg-purple-50 text-purple-700 border-purple-200 hover:border-purple-300'
+                    }`}
+                  >
+                    {isSelected && <Check className="w-3 h-3 shrink-0 stroke-[2.5]" />}
+                    <span>{reply}</span>
+                  </button>
+                );
+              })}
+
+              {message.multiSelectQuickReplies && selectedQuickReplies.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => sendMessage(selectedQuickReplies.join('; '))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-purple-700 hover:bg-purple-800 text-white text-[11.5px] font-semibold transition-all shadow-xs cursor-pointer active:scale-95"
+                >
+                  <span>Send selected ({selectedQuickReplies.length})</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
         )}
 

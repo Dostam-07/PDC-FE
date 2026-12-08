@@ -4,7 +4,7 @@ import {
   Maximize2, Minimize2, ChevronRight, ChevronLeft, PanelRightClose, PanelRightOpen,
   Sprout, Sparkles, Users, Landmark, ClipboardCheck, LayoutGrid, ArrowRight,
   Plus, Trash2, Lock, Play, History, RotateCcw, ChevronDown, Eye, MinusCircle, PlusCircle,
-  MapPin, AlertCircle, X
+  MapPin, AlertCircle, X, Layers
 } from 'lucide-react';
 import { LFAMatrix, LFAOutcome, LFAActivity, LFAOutput } from '../../types/lfa';
 import { ExportModal } from '../lfa/ExportModal';
@@ -52,7 +52,11 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
     showDiffAnnotations,
     highlightedRowId,
     setHighlightedRowId,
-    requestImpactIndicators
+    requestImpactIndicators,
+    pendingReviewSections,
+    clearPendingReview,
+    clearAllPendingReviews,
+    focusedSectionRequest,
   } = useChat();
   const { user } = useAuth();
   const currentLang = user?.language || 'English';
@@ -63,10 +67,8 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
   // Display the exact matrix from conversation/version state without re-synthesizing deleted items
   const displayMatrix = rawDisplayMatrix;
 
-  // Base matrix for visual change comparison
-  const diffBaseMatrix = isPreviewMode
-    ? matrix
-    : (versions.length >= 2 ? versions[versions.length - 2]?.matrix : null);
+  // Visual diff comparison is shown only when previewing a past version
+  const diffBaseMatrix = isPreviewMode ? matrix : null;
 
   const [internalActiveAnchor, setInternalActiveAnchor] = useState('section-challenges');
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -77,6 +79,8 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
   const [isActivitySelectorOpen, setIsActivitySelectorOpen] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
   const [isGeneratingActivities, setIsGeneratingActivities] = useState(false);
+  const [newInputText, setNewInputText] = useState('');
+  const [isAddingInput, setIsAddingInput] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // 8 Core Sections Order State (synced with Drag & Drop and LocalStorage)
@@ -85,7 +89,7 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
       const saved = localStorage.getItem('pdc_sections_order');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length === 7 && !parsed.includes('section-interventions')) {
+        if (Array.isArray(parsed) && parsed.length === 8 && !parsed.includes('section-interventions')) {
           return parsed;
         }
       }
@@ -97,6 +101,7 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
       'section-outcomes',
       'section-activities',
       'section-outputs',
+      'section-inputs',
       'section-your-lfa',
     ];
   });
@@ -105,7 +110,11 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
   const isBeforeImpactStage =
     currentBackendState === 'awaiting_challenge' ||
     currentBackendState === 'awaiting_state' ||
-    currentBackendState === 'awaiting_impact';
+    currentBackendState === 'probing_challenge' ||
+    currentBackendState === 'reviewing_challenge' ||
+    currentBackendState === 'exploring_challenge' ||
+    currentBackendState === 'awaiting_impact' ||
+    currentBackendState === 'probing_impact';
 
   const hasStarted = !!(displayMatrix || conversationContext?.challenge || conversationContext?.goal);
   const hasChallenges = !!(displayMatrix?.challengeStatement || conversationContext?.challenge);
@@ -148,17 +157,18 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
   // Ensure title never ends with ellipses or hanging connectives
   designName = cleanTruncatedTitle(designName, fullChallengeOrGoal);
 
-  // Calculate section progress across 7 core sections
+  // Calculate section progress across 8 core sections
   const completedCount = [
     hasChallenges,
     hasImpact,
     hasStakeholders,
     hasOutcomes,
     hasActivities,
-    hasOutputs || hasInputs,
+    hasOutputs,
+    hasInputs,
     hasYourLfa
   ].filter(Boolean).length;
-  const progressPercent = Math.round((completedCount / 7) * 100);
+  const progressPercent = Math.round((completedCount / 8) * 100);
 
   const [highlightedSection, setHighlightedSection] = useState<string | null>(null);
   const highlightTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -190,6 +200,63 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
       return () => clearTimeout(timer);
     }
   }, [displayMatrix?.outcomes?.length, displayMatrix?.activities?.length]);
+
+  useEffect(() => {
+    if (focusedSectionRequest?.sectionId) {
+      scrollToSection(focusedSectionRequest.sectionId);
+    }
+  }, [focusedSectionRequest]);
+
+  const getSectionCardClass = (sectionId: string) => {
+    if (highlightedSection === sectionId || (sectionId === 'section-challenges' && highlightedSection === 'section-challenge')) {
+      return 'ring-1.5 ring-purple-500 animate-canvas-pulse p-3 rounded-xl';
+    }
+    if (!isPreviewMode && pendingReviewSections[sectionId]) {
+      return 'ring-1 ring-amber-300 bg-amber-50/25 p-3 rounded-xl';
+    }
+    return 'p-3';
+  };
+
+  const renderPendingReviewBanner = (sectionId: string, sectionLabel: string) => {
+    const pending = pendingReviewSections[sectionId];
+    if (!pending || isPreviewMode) return null;
+    return (
+      <div className="mt-2 mb-2.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200/90 flex flex-wrap items-center justify-between gap-2 text-[11.5px] animate-fade-in">
+        <div className="flex items-center gap-1.5 text-amber-900 min-w-0">
+          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          <span className="font-medium truncate">
+            {pending.reason}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              clearPendingReview(sectionId);
+              if (sectionId === 'section-stakeholders') {
+                sendMessage(`Please suggest stakeholders that would strengthen my outcomes based on the updated ${pending.sourceSectionLabel}.`);
+              } else {
+                sendMessage(`Please review and update ${sectionLabel} to align with the updated ${pending.sourceSectionLabel}.`);
+              }
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white text-[10.5px] font-semibold transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>{sectionId === 'section-stakeholders' ? 'Suggest with AI' : 'Update with AI'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => clearPendingReview(sectionId)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-amber-100/70 text-amber-900 border border-amber-200 text-[10.5px] font-medium transition-colors cursor-pointer"
+            title="Mark this section as reviewed"
+          >
+            <Check className="w-3 h-3" />
+            <span>Reviewed</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const toggleNavRail = () => {
     setIsNavRailOpen(prev => !prev);
@@ -358,16 +425,19 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
   // Renderers for the 8 Core PDC Sections (supporting dynamic drag & drop order with dynamic index)
   const renderChallengesSection = (sectionIndex: number) => {
     const challengeVal = displayMatrix?.challengeStatement || conversationContext?.challenge || '';
+    const baseChallenge = (diffBaseMatrix?.challengeStatement || '').trim().toLowerCase();
+    const challengeChanged = Boolean(
+      showDiffAnnotations &&
+      diffBaseMatrix &&
+      challengeVal.trim() &&
+      challengeVal.trim().toLowerCase() !== baseChallenge
+    );
 
     return (
       <div 
         key="section-challenges"
         id="section-challenges" 
-        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${
-          highlightedSection === 'section-challenges' || highlightedSection === 'section-challenge'
-            ? 'ring-1.5 ring-purple-500 animate-canvas-pulse p-3 rounded-xl' 
-            : 'p-3'
-        }`}
+        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${getSectionCardClass('section-challenges')}`}
       >
         <div className={`absolute -left-[24px] top-3.5 w-2.5 h-2.5 rounded-full border transition-colors ${
           hasChallenges ? 'border-purple-600 bg-purple-600' : 'border-gray-400 bg-white'
@@ -378,19 +448,55 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
             <Sprout className="w-3.5 h-3.5 text-purple-600 shrink-0" />
             <span>{sectionIndex + 1}. {getLocalizedText('section.challenges', currentLang)}</span>
           </div>
+          {challengeChanged && (
+            <span
+              className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border shrink-0 ${
+                isPreviewMode
+                  ? 'bg-rose-100 text-rose-700 border-rose-200'
+                  : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+              }`}
+            >
+              {isPreviewMode ? '✎ Changed in latest' : '✎ Updated in current'}
+            </span>
+          )}
         </div>
 
         <div className="mt-1.5">
           {hasChallenges ? (
-            <div className="space-y-2">
+            <div
+              className={`space-y-2 ${
+                challengeChanged
+                  ? isPreviewMode
+                    ? 'p-2.5 rounded-xl border-2 border-dashed border-rose-400 bg-rose-50/40'
+                    : 'p-2.5 rounded-xl border-2 border-dashed border-emerald-400 bg-emerald-50/30'
+                  : ''
+              }`}
+            >
               <EditableBlock
                 id="challenge-statement"
                 blockType="challenge"
                 value={challengeVal}
                 onChange={(newVal, isRestore) => {
-                  if (!isPreviewMode && matrix) {
+                  if (!isPreviewMode) {
+                    const baseMatrix: LFAMatrix = matrix || {
+                      title: conversationContext?.goal || '',
+                      frameworkType: 'Logical Framework Approach (LFA)',
+                      challengeStatement: '',
+                      goal: conversationContext?.goal || '',
+                      impact: {
+                        statement: conversationContext?.expectedChange || '',
+                        indicators: '',
+                      },
+                      outcomes: [],
+                      outputs: [],
+                      activities: [],
+                      personas: [],
+                      assumptions: [],
+                      risks: [],
+                      resources: [],
+                    };
                     updateLFAMatrix(
-                      { ...matrix, challengeStatement: newVal },
+                      { ...baseMatrix, challengeStatement: newVal },
                       isRestore ? 'Restored Challenge Statement' : undefined,
                       true,
                       isRestore
@@ -400,9 +506,8 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                 textClassName="font-serif text-gray-800 text-[15px] leading-relaxed"
                 multiline
                 label="Challenge Statement"
-                // A given challenge is final: no edits, no AI regeneration
-                allowRegenerate={false}
-                readOnly
+                allowRegenerate={!isPreviewMode}
+                readOnly={isPreviewMode}
               />
 
             </div>
@@ -414,15 +519,36 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
     );
   };
 
-  const renderImpactSection = (sectionIndex: number) => (
+  const renderImpactSection = (sectionIndex: number) => {
+    const currentImpactNorm = (displayMatrix?.impact?.statement || '').trim().toLowerCase();
+    const baseImpactNorm = (diffBaseMatrix?.impact?.statement || '').trim().toLowerCase();
+    const impactStatementChanged = Boolean(
+      showDiffAnnotations &&
+      diffBaseMatrix &&
+      currentImpactNorm &&
+      currentImpactNorm !== baseImpactNorm
+    );
+
+    const parseIndicatorsList = (raw?: string) =>
+      (raw || '')
+        .split('\n')
+        .map(s => s.replace(/^[•\-*]\s*/, '').trim())
+        .filter(Boolean);
+
+    const baseIndicators = parseIndicatorsList(diffBaseMatrix?.impact?.indicators);
+    const baseIndicatorsLower = baseIndicators.map(s => s.toLowerCase());
+    const currentIndicators = parseIndicatorsList(displayMatrix?.impact?.indicators);
+    const currentIndicatorsLower = currentIndicators.map(s => s.toLowerCase());
+    const addedIndicatorsInLatest =
+      isPreviewMode && showDiffAnnotations && diffBaseMatrix
+        ? baseIndicators.filter(bi => !currentIndicatorsLower.includes(bi.toLowerCase()))
+        : [];
+
+    return (
     <div 
       key="section-impact"
       id="section-impact" 
-      className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${
-        highlightedSection === 'section-impact'
-          ? 'ring-1.5 ring-purple-500 animate-canvas-pulse p-3 rounded-xl' 
-          : 'p-3'
-      }`}
+      className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${getSectionCardClass('section-impact')}`}
     >
       <div className={`absolute -left-[24px] top-3.5 w-2.5 h-2.5 rounded-full border transition-colors ${
         hasImpact
@@ -437,11 +563,33 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
           <Target className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
           <span>{sectionIndex + 1}. {getLocalizedText('section.impact', currentLang)}</span>
         </div>
+        {impactStatementChanged && (
+          <span
+            className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border shrink-0 ${
+              isPreviewMode
+                ? 'bg-rose-100 text-rose-700 border-rose-200'
+                : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+            }`}
+          >
+            {isPreviewMode ? '✎ Changed in latest' : '✎ Updated in current'}
+          </span>
+        )}
       </div>
+
+      {renderPendingReviewBanner('section-impact', 'Impact & Impact Indicators')}
 
       <div className="mt-1.5">
         {!isBeforeImpactStage && displayMatrix?.impact?.statement ? (
           <div className="space-y-2">
+            <div
+              className={
+                impactStatementChanged
+                  ? isPreviewMode
+                    ? 'p-2.5 rounded-xl border-2 border-dashed border-rose-400 bg-rose-50/40'
+                    : 'p-2.5 rounded-xl border-2 border-dashed border-emerald-400 bg-emerald-50/30'
+                  : ''
+              }
+            >
             <EditableBlock
               id="impact-statement"
               blockType="impact"
@@ -449,7 +597,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                 .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
                 .map(s => s.trim())
                 .filter(Boolean)
-                .join('\n')}
+                .join('\n\n')}
               onChange={(newVal, isRestore) => {
                 if (!isPreviewMode && matrix) {
                   const normalize = (v: string) =>
@@ -486,6 +634,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
               multiline
               label="Impact Statement"
             />
+            </div>
 
             {/* Manual trigger: pick / re-pick the impact indicators for this statement */}
             {!isPreviewMode && matrix && (() => {
@@ -527,25 +676,31 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
             })()}
 
             {/* Selected Impact Indicators (shown cleanly once chosen via Done) */}
-            {displayMatrix.impact.indicators && displayMatrix.impact.indicators.trim() !== '' && (() => {
-              const indicatorItems = displayMatrix.impact.indicators
-                .split('\n')
-                .map(s => s.replace(/^[•\-*]\s*/, '').trim())
-                .filter(Boolean);
-              if (indicatorItems.length === 0) return null;
-              return (
+            {(currentIndicators.length > 0 || addedIndicatorsInLatest.length > 0) && (
                 <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[10.5px] font-semibold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
                       <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                      Impact Indicators ({indicatorItems.length})
+                      Impact Indicators ({currentIndicators.length})
                     </span>
                   </div>
                   <div className="space-y-1.5">
-                    {indicatorItems.map((ind, indIdx) => (
+                    {currentIndicators.map((ind, indIdx) => {
+                      const isRemovedInLatest =
+                        isPreviewMode && showDiffAnnotations && diffBaseMatrix && !baseIndicatorsLower.includes(ind.toLowerCase());
+                      const isAddedInCurrent =
+                        !isPreviewMode && showDiffAnnotations && diffBaseMatrix && !baseIndicatorsLower.includes(ind.toLowerCase());
+
+                      return (
                       <div
                         key={indIdx}
-                        className="group/ind flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50/90 border border-slate-200/80 text-[12.5px] text-gray-700 leading-snug"
+                        className={`group/ind flex items-start justify-between gap-2 px-3 py-2 rounded-lg text-[12.5px] text-gray-700 leading-snug transition-all ${
+                          isRemovedInLatest
+                            ? 'border-2 border-dashed border-rose-400 bg-rose-50/40'
+                            : isAddedInCurrent
+                            ? 'border-2 border-dashed border-emerald-400 bg-emerald-50/30'
+                            : 'bg-slate-50/90 border border-slate-200/80'
+                        }`}
                       >
                         <div className="flex items-start gap-2 min-w-0">
                           <span className="text-[10.5px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.2 rounded shrink-0 mt-0.5">
@@ -553,11 +708,19 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                           </span>
                           <span className="break-words">{ind}</span>
                         </div>
-                        {!isPreviewMode && matrix && (
+                        {isRemovedInLatest ? (
+                          <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-rose-100 text-rose-700 border border-rose-200 shrink-0">
+                            ✕ Removed
+                          </span>
+                        ) : isAddedInCurrent ? (
+                          <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                            + Added
+                          </span>
+                        ) : !isPreviewMode && matrix ? (
                           <button
                             type="button"
                             onClick={() => {
-                              const remaining = indicatorItems.filter((_, i) => i !== indIdx);
+                              const remaining = currentIndicators.filter((_, i) => i !== indIdx);
                               updateLFAMatrix(
                                 {
                                   ...matrix,
@@ -571,13 +734,26 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
-                        )}
+                        ) : null}
+                      </div>
+                      );
+                    })}
+
+                    {/* Ghost Impact Indicators added in latest */}
+                    {addedIndicatorsInLatest.map((ghostInd, gIdx) => (
+                      <div
+                        key={`ghost-ind-${gIdx}`}
+                        className="flex items-start justify-between gap-2 px-3 py-2 rounded-lg border-2 border-dashed border-emerald-400 bg-emerald-50/25 text-[12.5px] text-emerald-950 select-none"
+                      >
+                        <span className="break-words flex-1">{ghostInd}</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                          + Added in latest
+                        </span>
                       </div>
                     ))}
                   </div>
                 </div>
-              );
-            })()}
+              )}
           </div>
         ) : !isBeforeImpactStage && conversationContext?.expectedChange ? (
           <div className="font-serif text-gray-800 text-[15px] leading-relaxed space-y-1.5">
@@ -594,7 +770,8 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
         )}
       </div>
     </div>
-  );
+    );
+  };
 
   const renderStakeholdersSection = (sectionIndex: number) => {
     const baseRoles = diffBaseMatrix?.personas?.map(p => p.role.toLowerCase().trim()) || [];
@@ -607,11 +784,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
       <div 
         key="section-stakeholders"
         id="section-stakeholders" 
-        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${
-          highlightedSection === 'section-stakeholders'
-            ? 'ring-1.5 ring-purple-500 animate-canvas-pulse p-3 rounded-xl' 
-            : 'p-3'
-        }`}
+        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${getSectionCardClass('section-stakeholders')}`}
       >
         <div className={`absolute -left-[24px] top-3.5 w-2.5 h-2.5 rounded-full border transition-colors ${
           hasStakeholders ? 'border-indigo-600 bg-indigo-600' : 'border-gray-400 bg-white'
@@ -641,6 +814,8 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
             )}
           </div>
         </div>
+
+        {renderPendingReviewBanner('section-stakeholders', 'Stakeholders')}
 
         <div className="mt-2.5">
           {displayPersonas.length > 0 ? (
@@ -768,11 +943,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
       <div 
         key="section-outcomes"
         id="section-outcomes" 
-        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${
-          highlightedSection === 'section-outcomes' 
-            ? 'ring-1.5 ring-purple-500 animate-canvas-pulse p-3 rounded-xl' 
-            : 'p-3'
-        }`}
+        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${getSectionCardClass('section-outcomes')}`}
       >
         <div className={`absolute -left-[24px] top-3.5 w-2.5 h-2.5 rounded-full border transition-colors ${
           hasOutcomes ? 'border-purple-600 bg-purple-600' : 'border-gray-400 bg-white'
@@ -802,6 +973,8 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
             )}
           </div>
         </div>
+
+        {renderPendingReviewBanner('section-outcomes', 'Outcomes & Outcome Indicators')}
 
         <div className="mt-1.5">
           {hasOutcomes && displayOutcomes.length > 0 ? (
@@ -1006,11 +1179,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
       <div 
         key="section-activities"
         id="section-activities" 
-        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${
-          highlightedSection === 'section-activities' 
-            ? 'ring-1.5 ring-purple-500 animate-canvas-pulse p-3 rounded-xl' 
-            : 'p-3'
-        }`}
+        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${getSectionCardClass('section-activities')}`}
       >
         <div className={`absolute -left-[24px] top-3.5 w-2.5 h-2.5 rounded-full border transition-colors ${
           hasActivities ? 'border-amber-600 bg-amber-600' : 'border-gray-400 bg-white'
@@ -1040,6 +1209,8 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
             )}
           </div>
         </div>
+
+        {renderPendingReviewBanner('section-activities', 'Activities')}
 
         <div className="mt-2 text-xs text-gray-700">
           {displayActivities.length > 0 ? (
@@ -1160,11 +1331,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
       <div 
         key="section-outputs"
         id="section-outputs" 
-        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${
-          highlightedSection === 'section-outputs' 
-            ? 'ring-1.5 ring-purple-500 animate-canvas-pulse p-3 rounded-xl' 
-            : 'p-3'
-        }`}
+        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${getSectionCardClass('section-outputs')}`}
       >
         <div className={`absolute -left-[24px] top-3.5 w-2.5 h-2.5 rounded-full border transition-colors ${
           hasOutputs ? 'border-emerald-600 bg-emerald-600' : 'border-gray-400 bg-white'
@@ -1181,6 +1348,8 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
             </span>
           )}
         </div>
+
+        {renderPendingReviewBanner('section-outputs', 'Outputs')}
 
         <div className="mt-2 space-y-2.5">
           {displayOutputs.length > 0 ? (
@@ -1306,16 +1475,156 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                 </div>
               ))}
             </div>
-          ) : null}
+          ) : (
+            <span className="font-serif text-gray-600 text-[17px] font-normal">Not reached yet.</span>
+          )}
+        </div>
+      </div>
+    );
+  };
 
-          {/* Material & Financial Resources (Inputs) */}
-          {displayMatrix?.resources && displayMatrix.resources.length > 0 && (
-            <div className="p-3 bg-purple-50/40 border border-purple-100 rounded-lg text-xs">
-              <span className="font-semibold text-purple-900 block text-[10px] uppercase mb-1">
-                Required Toolkits & Inputs:
+  const renderInputsSection = (sectionIndex: number) => {
+    const displayResources = displayMatrix?.resources || [];
+
+    const handleAddInput = () => {
+      const trimmed = newInputText.trim();
+      if (!trimmed || isPreviewMode || !matrix) return;
+      const updated = [...(matrix.resources || []), trimmed];
+      updateLFAMatrix(
+        { ...matrix, resources: updated },
+        `Added input resource: "${trimmed}"`
+      );
+      setNewInputText('');
+      setIsAddingInput(false);
+    };
+
+    return (
+      <div
+        key="section-inputs"
+        id="section-inputs"
+        className={`relative group scroll-mt-6 rounded-xl transition-all duration-300 ${getSectionCardClass('section-inputs')}`}
+      >
+        <div className={`absolute -left-[24px] top-3.5 w-2.5 h-2.5 rounded-full border transition-colors ${
+          hasInputs ? 'border-violet-600 bg-violet-600' : 'border-gray-400 bg-white'
+        }`} />
+
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-[11px] tracking-wider uppercase font-sans text-violet-800 font-semibold">
+            <Layers className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+            <span>{sectionIndex + 1}. Inputs &amp; Resources</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {displayResources.length > 0 && (
+              <span className="text-[10px] text-violet-600 font-medium">
+                {displayResources.length} {displayResources.length === 1 ? 'Resource' : 'Resources'}
               </span>
-              <div className="text-gray-700">{displayMatrix.resources.join(', ')}</div>
+            )}
+            {displayMatrix && !isPreviewMode && (
+              <button
+                type="button"
+                onClick={() => setIsAddingInput(prev => !prev)}
+                className="text-[11px] text-violet-700 hover:text-violet-900 hover:bg-violet-50 px-2 py-0.5 rounded-full border border-violet-200 flex items-center gap-1 transition-colors cursor-pointer"
+                title="Add a new input or resource"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Input</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {renderPendingReviewBanner('section-inputs', 'Inputs & Resources')}
+
+        <div className="mt-2 space-y-2">
+          {isAddingInput && !isPreviewMode && matrix && (
+            <div className="flex items-center gap-2 p-2 bg-violet-50/60 border border-violet-200 rounded-lg">
+              <input
+                type="text"
+                value={newInputText}
+                onChange={(e) => setNewInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddInput();
+                  if (e.key === 'Escape') {
+                    setIsAddingInput(false);
+                    setNewInputText('');
+                  }
+                }}
+                placeholder="e.g., Grade 2–3 phonics workbooks, cluster mentor guides..."
+                className="flex-1 text-xs bg-white border border-violet-200 rounded-md px-2.5 py-1.5 outline-none focus:border-violet-400"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={handleAddInput}
+                className="px-2.5 py-1.5 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold cursor-pointer"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddingInput(false);
+                  setNewInputText('');
+                }}
+                className="px-2 py-1.5 rounded-md text-gray-500 hover:bg-gray-100 text-[11px] cursor-pointer"
+              >
+                Cancel
+              </button>
             </div>
+          )}
+
+          {displayResources.length > 0 ? (
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2">
+              {displayResources.map((res, idx) => (
+                <div
+                  key={idx}
+                  className="group/input p-2.5 rounded-lg bg-violet-50/40 border border-violet-200/80 hover:bg-white hover:border-violet-300 text-xs text-gray-800 flex items-start justify-between gap-2 transition-all"
+                >
+                  <div className="flex items-start gap-2 flex-1 min-w-0">
+                    <Layers className="w-3.5 h-3.5 text-violet-600 shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0">
+                      <EditableBlock
+                        id={`input-resource-${idx}`}
+                        blockType="output"
+                        value={res}
+                        onChange={(newVal, isRestore) => {
+                          if (isPreviewMode || !matrix) return;
+                          const updated = [...(matrix.resources || [])];
+                          updated[idx] = newVal;
+                          updateLFAMatrix(
+                            { ...matrix, resources: updated },
+                            isRestore ? `Restored Input ${idx + 1}` : `Updated Input ${idx + 1}: "${newVal}"`,
+                            true,
+                            isRestore
+                          );
+                        }}
+                        textClassName="leading-snug text-xs text-gray-800"
+                        label={`Input ${idx + 1}`}
+                        readOnly={isPreviewMode}
+                      />
+                    </div>
+                  </div>
+                  {!isPreviewMode && matrix && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = (matrix.resources || []).filter((_, rIdx) => rIdx !== idx);
+                        updateLFAMatrix(
+                          { ...matrix, resources: updated },
+                          `Deleted input resource: "${res}"`
+                        );
+                      }}
+                      className="opacity-0 group-hover/input:opacity-100 p-1 hover:bg-rose-50 rounded text-gray-400 hover:text-rose-600 transition-opacity cursor-pointer shrink-0"
+                      title={`Delete Input ${idx + 1}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="font-serif text-gray-600 text-[17px] font-normal">Not reached yet.</span>
           )}
         </div>
       </div>
@@ -1392,8 +1701,9 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
       case 'section-activities':
         return renderActivitiesSection(sectionIndex);
       case 'section-outputs':
-      case 'section-inputs':
         return renderOutputsSection(sectionIndex);
+      case 'section-inputs':
+        return renderInputsSection(sectionIndex);
       case 'section-your-lfa':
         return renderYourLfaSection(sectionIndex);
       default:
@@ -1464,7 +1774,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                   <ChevronLeft className="w-3.5 h-3.5 text-gray-400 group-hover:text-purple-600 group-hover:-translate-x-0.5 transition-transform" />
                   <span className="font-medium">Outline</span>
                   <span className="font-mono text-[11px] text-gray-400 font-normal">
-                    ({completedCount}/7)
+                    ({completedCount}/8)
                   </span>
                 </>
               )}
@@ -1530,6 +1840,39 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
         }`}
       >
         <div className="w-full">
+          {/* Pending Review Summary Banner (Right-side visual nudge when upstream sections change) */}
+          {!isPreviewMode && Object.keys(pendingReviewSections).length > 0 && (
+            <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-amber-50/95 border border-amber-200 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs animate-fade-in">
+              <div className="flex items-center gap-2 text-[12px] text-amber-950">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  <span className="font-semibold">{Object.keys(pendingReviewSections).length} downstream {Object.keys(pendingReviewSections).length === 1 ? 'section needs' : 'sections need'} alignment review</span>
+                  <span className="text-amber-800"> — highlighted below.</span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pendingIds = Object.keys(pendingReviewSections);
+                    clearAllPendingReviews();
+                    sendMessage(`Please review and align these sections (${pendingIds.map(id => id.replace('section-', '')).join(', ')}) with my recent edits.`);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>Align all with AI</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={clearAllPendingReviews}
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100/70 border border-amber-200 text-amber-900 text-[11px] font-medium transition-colors cursor-pointer"
+                >
+                  Dismiss all
+                </button>
+              </div>
+            </div>
+          )}
           {/* Main Document Area */}
           <div className="w-full transition-all duration-300 ease-in-out">
             <div className="space-y-4 animate-fade-in">
@@ -1570,6 +1913,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
               conversationContext={conversationContext}
               sectionsOrder={sectionsOrder}
               onReorderSections={(newOrder) => setSectionsOrder(newOrder)}
+              pendingReviewSections={pendingReviewSections}
             />
           </div>
         </>

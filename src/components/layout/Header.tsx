@@ -335,13 +335,13 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* 3. Right Zone matching Column 3 (flex-1) */}
-          <div className="flex-1 px-6 sm:px-8 lg:px-10 hidden lg:flex items-center justify-between bg-white">
-            <span className="text-[13px] text-gray-700 font-medium">
+          <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 hidden lg:flex items-center justify-between gap-3 bg-white">
+            <span className="text-[13px] text-gray-700 font-medium whitespace-nowrap truncate">
               {getLocalizedText('preview.header', currentLang)}
             </span>
 
             {/* Right header controls */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               {completedSections > 0 && (
                 <VersionControlDropdown compact />
               )}
@@ -349,7 +349,7 @@ export const Header: React.FC<HeaderProps> = ({
               {onToggleFullscreen && (
                 <button
                   onClick={onToggleFullscreen}
-                  className="px-2.5 py-1 rounded-md border border-gray-200 hover:border-gray-300 bg-white hover:bg-gray-50 text-gray-700 hover:text-gray-900 transition-all flex items-center gap-1.5 text-[11px] font-medium cursor-pointer shadow-2xs hover:shadow-xs active:scale-95"
+                  className="px-2.5 py-1 rounded-md border border-gray-200 hover:border-gray-300 bg-white hover:bg-gray-50 text-gray-700 hover:text-gray-900 transition-all flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95"
                   title={isFullscreen ? "Exit Focus Mode" : "Open in Focus Mode (Fullscreen)"}
                 >
                   {isFullscreen ? (

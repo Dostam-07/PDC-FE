@@ -508,6 +508,123 @@ export function handleConversationalRefinement(
   }
 
   // =========================================================================
+  // 1B. INTELLIGENT CHALLENGE STATEMENT ROUTING
+  // =========================================================================
+  if (lower.includes('challenge') || lower.includes('problem statement')) {
+    const cleanChallenge = userText
+      .replace(/^(update|change|edit|replace|add\s+to|set)\s+(the\s+)?(challenge|problem)(\s+statement)?(\s+to|\s*:\s*|\s+with)?/i, '')
+      .replace(/\s+(as|to)\s+(the\s+)?(challenge|problem)(\s+statement)?\.?$/i, '')
+      .trim();
+
+    if (cleanChallenge) {
+      const isAdd = /^(add|append|include)\b/i.test(lower);
+      matrix.challengeStatement = isAdd && matrix.challengeStatement
+        ? `${matrix.challengeStatement.trim().replace(/\.$/, '')}. ${cleanChallenge}`
+        : cleanChallenge;
+
+      return {
+        updatedMatrix: matrix,
+        responseMessage: `I have updated the **Challenge Statement** on the right panel:\n\n> *"${matrix.challengeStatement}"*`,
+        changeSummary: {
+          action: isAdd ? 'add' : 'modify',
+          section: 'challenge',
+          item: matrix.challengeStatement,
+        }
+      };
+    }
+  }
+
+  // =========================================================================
+  // 1C. INTELLIGENT IMPACT & IMPACT INDICATORS ROUTING
+  // =========================================================================
+  if (lower.includes('impact indicator')) {
+    const isRemove = lower.includes('remove') || lower.includes('delete') || lower.includes('drop');
+    const existingInds = (matrix.impact?.indicators || '')
+      .split('\n')
+      .map(s => s.replace(/^[•\-*]\s*/, '').trim())
+      .filter(Boolean);
+
+    if (isRemove) {
+      const removed = existingInds.pop();
+      matrix.impact = { ...matrix.impact, indicators: existingInds.join('\n') };
+      return {
+        updatedMatrix: matrix,
+        responseMessage: `I have removed the impact indicator: *"${removed || 'Last impact indicator'}"* from **Impact Indicators** on the right panel.`,
+        changeSummary: {
+          action: 'remove',
+          section: 'impact',
+          item: removed || 'Impact indicator',
+        }
+      };
+    }
+
+    const cleanInd = userText
+      .replace(/^(add|include|append)\s+(an?\s+)?/i, '')
+      .replace(/\s+(as\s+(another\s+|an?\s+)?|to\s+(the\s+)?)impact\s+indicators?\.?$/i, '')
+      .replace(/^impact\s+indicators?\s*:\s*/i, '')
+      .trim();
+    const formattedInd = cleanInd.charAt(0).toUpperCase() + cleanInd.slice(1);
+    const nextInds = [...existingInds, formattedInd];
+    matrix.impact = { ...matrix.impact, indicators: nextInds.join('\n') };
+
+    return {
+      updatedMatrix: matrix,
+      responseMessage: `I have added **${formattedInd}** to **Impact Indicators** on the right panel.`,
+      changeSummary: {
+        action: 'add',
+        section: 'impact',
+        item: formattedInd,
+      }
+    };
+  }
+
+  if (lower.includes('impact')) {
+    const isRemove = lower.includes('remove') || lower.includes('delete') || lower.includes('drop');
+    const existingStmts = (matrix.impact?.statement || '')
+      .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (isRemove) {
+      const removed = existingStmts.pop();
+      matrix.impact = { ...matrix.impact, statement: existingStmts.join('\n\n') };
+      return {
+        updatedMatrix: matrix,
+        responseMessage: `I have removed the impact statement: *"${removed || 'Last impact statement'}"* from **Impact Statement** on the right panel.`,
+        changeSummary: {
+          action: 'remove',
+          section: 'impact',
+          item: removed || 'Impact statement',
+        }
+      };
+    }
+
+    const cleanImpact = userText
+      .replace(/^(add|include|append|update|change|replace|set)\s+(an?\s+|the\s+)?/i, '')
+      .replace(/\s+(as\s+(another\s+|an?\s+)?|to\s+(the\s+)?)impact(\s+statement)?\.?$/i, '')
+      .replace(/^impact(\s+statement)?\s*(:|to)\s*/i, '')
+      .trim();
+
+    if (cleanImpact) {
+      const formatted = cleanImpact.charAt(0).toUpperCase() + cleanImpact.slice(1);
+      const isReplace = /^(update|change|replace|set)\b/i.test(lower);
+      const nextStmts = isReplace ? [formatted] : [...existingStmts, formatted];
+      matrix.impact = { ...matrix.impact, statement: nextStmts.join('\n\n') };
+      matrix.goal = nextStmts[0] || matrix.goal;
+
+      return {
+        updatedMatrix: matrix,
+        responseMessage: `I have ${isReplace ? 'updated' : 'added'} **${formatted}** in **Impact Statement** on the right panel.`,
+        changeSummary: {
+          action: isReplace ? 'modify' : 'add',
+          section: 'impact',
+          item: formatted,
+        }
+      };
+    }
+  }
+
+  // =========================================================================
   // 2. INTELLIGENT OUTCOMES ROUTING
   // =========================================================================
   if (lower.includes('outcome') || lower.includes('indicator') || lower.includes('practice') || lower.includes('behavior')) {
@@ -594,6 +711,20 @@ export function handleConversationalRefinement(
   // 4. INTELLIGENT OUTPUTS ROUTING
   // =========================================================================
   if (lower.includes('output') || lower.includes('toolkit') || lower.includes('handbook') || lower.includes('manual')) {
+    const isRemove = lower.includes('remove') || lower.includes('delete') || lower.includes('drop');
+    if (isRemove) {
+      const removed = matrix.outputs.pop();
+      return {
+        updatedMatrix: matrix,
+        responseMessage: `I have removed the output: *"${removed?.statement || 'Last output'}"* from **Outputs**.`,
+        changeSummary: {
+          action: 'remove',
+          section: 'outputs',
+          item: removed?.statement || 'Output',
+        }
+      };
+    }
+
     const cleanOp = userText.replace(/add\s+(an?\s+)?output(\s*:\s*|\s+that\s+|\s+to\s+)?/i, '').trim();
     const newOutput: LFAOutput = {
       id: `out-${Date.now()}`,
@@ -603,13 +734,46 @@ export function handleConversationalRefinement(
 
     return {
       updatedMatrix: matrix,
-      responseMessage: `I have added your output to **Section 7 (Outputs & Deliverables)**:\n\n` +
+      responseMessage: `I have added your output to **Outputs & Deliverables**:\n\n` +
         `• **Output:** *"${newOutput.statement}"*\n\n` +
-        `✨ *This countable deliverable is now linked to your workstream.*`,
+        `✨ *This countable deliverable is now synced to the right panel.*`,
       changeSummary: {
         action: 'add',
         section: 'outputs',
         item: newOutput.statement,
+      }
+    };
+  }
+
+  // =========================================================================
+  // 4B. INTELLIGENT INPUTS & RESOURCES ROUTING
+  // =========================================================================
+  if (lower.includes('input') || lower.includes('resource')) {
+    const isRemove = lower.includes('remove') || lower.includes('delete') || lower.includes('drop');
+    if (isRemove) {
+      const removed = matrix.resources.pop();
+      return {
+        updatedMatrix: matrix,
+        responseMessage: `I have removed the input resource: *"${removed || 'Last resource'}"* from **Inputs & Resources**.`,
+        changeSummary: {
+          action: 'remove',
+          section: 'inputs',
+          item: removed || 'Input resource',
+        }
+      };
+    }
+
+    const cleanRes = userText.replace(/^(add|include)\s+(an?\s+)?(input|resource)s?(\s*:\s*|\s+to\s+)?/i, '').trim();
+    const item = cleanRes.charAt(0).toUpperCase() + cleanRes.slice(1);
+    matrix.resources.push(item);
+
+    return {
+      updatedMatrix: matrix,
+      responseMessage: `I have added **${item}** to **Inputs & Resources** on the right panel.`,
+      changeSummary: {
+        action: 'add',
+        section: 'inputs',
+        item,
       }
     };
   }

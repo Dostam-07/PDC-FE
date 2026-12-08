@@ -32,6 +32,22 @@ export function generateBlockVariants(
 ): [string, string, string] {
   const p = (prompt || '').toLowerCase();
 
+  if (blockType === 'challenge') {
+    const clean = currentText.trim().replace(/\.$/, '');
+    if (p.includes('concise') || p.includes('short') || p.includes('simple')) {
+      return [
+        `${clean}.`,
+        `Students in the targeted schools face persistent learning and engagement gaps that limit grade-level progression.`,
+        `Targeted educational institutions experience systemic barriers in instructional support and student learning continuity.`
+      ];
+    }
+    return [
+      `${clean}. Classroom observations and broader state-level evidence indicate interconnected gaps in instructional practices, resource availability, and ongoing academic support.`,
+      `${clean}. These challenges disproportionately affect learners' foundational readiness and point to the need for stronger school-level pedagogical support.`,
+      `${clean}. Addressing this requires examining both classroom-level teaching practices and the enabling conditions across school and cluster support systems.`
+    ];
+  }
+
   if (blockType.startsWith('outcome_statement') || blockType === 'impact') {
     if (p.includes('phonics') || p.includes('primary grade')) {
       return [

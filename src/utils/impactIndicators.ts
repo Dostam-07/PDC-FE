@@ -1,77 +1,310 @@
 /**
- * Generates between 3 and 12 tailored, measurable Impact Indicator statements
- * grounded in the challenge statement, user's intended impacts, and target state.
+ * Impact & Impact Indicators synthesis and probing helpers, aligned with the
+ * PDC Impact & Impact Indicators specification (Sections 1.4, 2.4–2.7, 3.2–3.7).
+ */
+
+export interface ImpactProbeResult {
+  questions: string[];
+  quickReplies: string[];
+}
+
+export interface SynthesizedImpactItem {
+  statement: string;
+  indicators: string[];
+  domain: 'Enrolment' | 'Retention' | 'Learning' | 'Aspirations' | 'Well-being' | 'Systemic';
+}
+
+export interface SynthesizedImpactDraft {
+  items: SynthesizedImpactItem[];
+  combinedStatements: string;
+  combinedIndicators: string;
+  note?: string;
+}
+
+/**
+ * Generates at most 1 round of 1–3 optional probing questions (§2.5, §3.2)
+ * when the user's intended impact is unsure, too narrow, broad, or institutional-only.
+ * Returns null if the user's input is already clear enough to draft directly.
+ */
+export function selectImpactProbes(
+  userText: string,
+  challengeText: string,
+  stateName: string
+): ImpactProbeResult | null {
+  const lower = userText.trim().toLowerCase();
+  const challengeLower = (challengeText || '').toLowerCase();
+
+  // 1. User is unsure
+  if (/\b(not sure|unsure|don't know|dont know|help me|suggest|no idea)\b/i.test(lower)) {
+    const suggestions: string[] = [];
+    if (/read|literacy|math|numeracy|fln|learning/i.test(challengeLower)) {
+      suggestions.push('Students demonstrate improved foundational literacy and numeracy competencies');
+    }
+    if (/attendance|dropout|retention|migration/i.test(challengeLower)) {
+      suggestions.push('Students experience sustained educational continuity and transition across grades');
+    }
+    if (/career|aspiration|secondary/i.test(challengeLower)) {
+      suggestions.push('Adolescents develop career awareness and make informed educational pathway decisions');
+    }
+    if (suggestions.length === 0) {
+      suggestions.push('Students demonstrate improved grade-appropriate learning and engagement');
+    }
+    return {
+      questions: [
+        `Based on your challenge in **${stateName}**, here are directions you might consider:\n${suggestions.map((s) => `- *${s}*`).join('\n')}\n\nWhich long-term change resonates most, or what else would you like children to experience over 1–3 years?`,
+      ],
+      quickReplies: [...suggestions.slice(0, 2), 'Skip and draft now'],
+    };
+  }
+
+  // 2. Very narrow / immediate task or activity-level input (§2.5.A, §3.3)
+  if (
+    userText.split(/\s+/).length <= 12 &&
+    /\b(spell|training|workshop|meeting|distribute|kits|books|observation)\b/i.test(lower) &&
+    !/\b(long-term|competenc|fluency|comprehension|retention|well-being|aspiration|ready)\b/i.test(lower)
+  ) {
+    return {
+      questions: [
+        'Over a longer period (1–3 years), what larger capability or experience should this contribute towards for children or students?',
+      ],
+      quickReplies: [
+        'Improved foundational literacy and written expression',
+        'Improved conceptual understanding and application',
+        'Skip and draft now',
+      ],
+    };
+  }
+
+  // 3. Broad aspiration ("learn better", "21st century skills", "holistic")
+  if (
+    userText.split(/\s+/).length <= 10 &&
+    /\b(learn better|better learning|holistic|21st[- ]century|quality education|improve education)\b/i.test(lower)
+  ) {
+    return {
+      questions: [
+        'Which specific aspects of this change are most important for your programme (for example: foundational literacy/numeracy, critical thinking, socio-emotional well-being, or retention)?',
+      ],
+      quickReplies: [
+        'Foundational literacy & numeracy',
+        'Critical thinking, collaboration & communication',
+        'Safety, belonging & student well-being',
+        'Skip and draft now',
+      ],
+    };
+  }
+
+  // 4. Institutional / systemic level without explicit student-level connection (§2.5.E)
+  if (
+    /\b(district|block|school|anganwadi|system|officials|diet|scert|teacher)\b/i.test(lower) &&
+    !/\b(child|children|student|students|learner|learners|youth)\b/i.test(lower)
+  ) {
+    return {
+      questions: [
+        'If these institutions or stakeholders build those capabilities, what would you ultimately want to become different for children and students?',
+        'Or would you prefer to keep the intended impact at the institutional/systemic level?',
+      ],
+      quickReplies: [
+        'Improved student learning and classroom experiences',
+        'Keep impact at the institutional/systemic level',
+        'Skip and draft now',
+      ],
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Generates 1–3 refined Impact Statements and 1–2 non-hallucinated Impact Indicators
+ * per statement (§3.4–3.7: varied measurement units, no invented % targets or timelines).
+ */
+export function synthesizeImpactAndIndicators(
+  userText: string,
+  challengeText: string,
+  stateName: string = 'the target state',
+  probeAnswers: string[] = []
+): SynthesizedImpactDraft {
+  const cleanNotes = [userText, ...probeAnswers]
+    .map((s) => s.trim())
+    .filter((s) => s && !/^skip\b/i.test(s) && !/^draft now$/i.test(s));
+
+  const combined = `${challengeText} ${cleanNotes.join(' ')}`.toLowerCase();
+  const stateLabel = stateName && stateName !== 'your state' ? stateName : 'the programme geography';
+
+  const items: SynthesizedImpactItem[] = [];
+
+  const wantsInstitutional = /keep impact at the institutional|systemic level/i.test(combined);
+  const hasLiteracy = /\b(read|literacy|fln|fluency|comprehension|phonics|decoding|language|written|spelling)\b/i.test(combined);
+  const hasNumeracy = /\b(math|numeracy|arithmetic|number|measurement|stem|science|problem-solving)\b/i.test(combined);
+  const hasRetention = /\b(retention|dropout|attendance|migration|absent|transition|continuity|completion)\b/i.test(combined);
+  const hasEnrolment = /\b(enrol|out-of-school|access to education|re-enrol|first-time)\b/i.test(combined);
+  const hasAspirations = /\b(career|aspiration|pathway|future|agency|decision-making|vocational)\b/i.test(combined);
+  const hasWellBeing = /\b(well-being|wellbeing|safety|belonging|bullying|socio-emotional|dignity|inclusion)\b/i.test(combined);
+  const has21stCentury = /\b(21st[- ]century|creativity|critical thinking|collaboration|communication|curiosity)\b/i.test(combined);
+  const hasECCE = /\b(anganwadi|ecce|pre-?school|school readiness|early childhood|play-based)\b/i.test(combined);
+
+  if (wantsInstitutional) {
+    items.push({
+      domain: 'Systemic',
+      statement: `Educational institutions in ${stateLabel} independently identify implementation gaps and sustain evidence-informed academic support practices.`,
+      indicators: [
+        'Progression of participating institutions across defined institutional improvement maturity levels.',
+        'Proportion of targeted improvement practices sustained through public system processes over a defined period.',
+      ],
+    });
+  } else {
+    if (hasECCE) {
+      items.push({
+        domain: 'Learning',
+        statement: `Children in ${stateLabel} develop age-appropriate early language, pre-numeracy, cognitive, and socio-emotional foundations for school readiness.`,
+        indicators: [
+          'Proportion of children meeting defined school-readiness benchmarks across developmental domains.',
+          'Change in average early language and pre-numeracy development scores between baseline and endline.',
+        ],
+      });
+    }
+
+    if (hasLiteracy || hasNumeracy) {
+      if (hasLiteracy && hasNumeracy) {
+        items.push({
+          domain: 'Learning',
+          statement: `Students in ${stateLabel} demonstrate improved foundational literacy and numeracy competencies and apply them with confidence.`,
+          indicators: [
+            'Change in average grade-appropriate literacy and numeracy competency scores between baseline and endline, assessed separately.',
+            'Percentage-point reduction in students performing below defined foundational learning benchmarks.',
+          ],
+        });
+      } else if (hasLiteracy) {
+        items.push({
+          domain: 'Learning',
+          statement: `Students in ${stateLabel} develop grade-appropriate reading fluency, comprehension, and written expression competencies.`,
+          indicators: [
+            'Average number of words read correctly per minute on comparable grade-appropriate passages.',
+            'Percentage-point increase in students meeting defined reading comprehension benchmarks.',
+          ],
+        });
+      } else {
+        items.push({
+          domain: 'Learning',
+          statement: `Students in ${stateLabel} demonstrate improved mathematical understanding, procedural fluency, and contextual problem-solving.`,
+          indicators: [
+            'Change in average mathematical competency scores across conceptual understanding and application.',
+            'Distribution of students across defined mathematical reasoning proficiency levels.',
+          ],
+        });
+      }
+    }
+
+    if (has21stCentury && items.length < 3) {
+      items.push({
+        domain: 'Learning',
+        statement: `Students in ${stateLabel} develop transferable 21st-century competencies including critical thinking, creativity, communication, and collaboration.`,
+        indicators: [
+          'Change in average competency scores across creativity, critical thinking, communication, and collaboration, assessed and reported separately.',
+        ],
+      });
+    }
+
+    if (hasEnrolment && items.length < 3) {
+      items.push({
+        domain: 'Enrolment',
+        statement: `Previously excluded or out-of-school children in ${stateLabel} gain sustained access to age-appropriate formal education.`,
+        indicators: [
+          'Number and proportion of identified out-of-school children re-enrolled in age-appropriate grades.',
+        ],
+      });
+    }
+
+    if (hasRetention && items.length < 3) {
+      items.push({
+        domain: 'Retention',
+        statement: `Students in ${stateLabel} remain connected to schooling, attend regularly, and successfully transition across educational stages.`,
+        indicators: [
+          'Average student attendance rate during the academic year.',
+          'Percentage-point reduction in the proportion of chronically absent or dropping-out students.',
+        ],
+      });
+    }
+
+    if (hasAspirations && items.length < 3) {
+      items.push({
+        domain: 'Aspirations',
+        statement: `Students in ${stateLabel} demonstrate improved career awareness, self-understanding, and ability to make informed educational and career decisions.`,
+        indicators: [
+          'Change in average competency scores across career awareness, self-understanding, and informed decision-making.',
+          'Proportion of students developing feasible educational or career pathway plans.',
+        ],
+      });
+    }
+
+    if (hasWellBeing && items.length < 3) {
+      items.push({
+        domain: 'Well-being',
+        statement: `Students in ${stateLabel} experience educational spaces as safe, inclusive, supportive environments that foster belonging and socio-emotional well-being.`,
+        indicators: [
+          'Change in average student-reported well-being scores across safety, belonging, and supportive relationships.',
+        ],
+      });
+    }
+  }
+
+  // Fallback: preserve user's own articulation with non-hallucinated indicators
+  if (items.length === 0) {
+    const rawLines = cleanNotes.length > 0
+      ? cleanNotes[0]
+          .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
+          .map((s) => s.trim().replace(/^[-*•\d.]+\s*/, ''))
+          .filter(Boolean)
+          .slice(0, 3)
+      : [`Students in ${stateLabel} demonstrate sustained improvements in learning and educational experiences.`];
+
+    rawLines.forEach((stmt) => {
+      items.push({
+        domain: 'Learning',
+        statement: stmt.endsWith('.') ? stmt : `${stmt}.`,
+        indicators: [
+          'Change in average target competency scores between baseline and endline.',
+          'Distribution of students across defined proficiency levels on comparable assessments.',
+        ],
+      });
+    });
+  }
+
+  const finalItems = items.slice(0, 3);
+  return {
+    items: finalItems,
+    combinedStatements: finalItems.map((i) => i.statement).join('\n\n'),
+    combinedIndicators: finalItems.flatMap((i) => i.indicators).join('\n'),
+  };
+}
+
+/**
+ * Generates tailored, non-hallucinated Impact Indicator options (1–2 per statement
+ * plus relevant alternatives) for the interactive ImpactIndicatorsCard.
  */
 export function generateImpactIndicatorOptions(
   impactStatements: string[],
   stateName: string = 'the target state',
   challengeStatement: string = ''
 ): string[] {
-  const combined = `${challengeStatement} ${impactStatements.join(' ')}`.toLowerCase();
-  const stateLabel = stateName && stateName !== 'your state' ? stateName : 'target districts';
+  const synth = synthesizeImpactAndIndicators(
+    impactStatements.join(' '),
+    challengeStatement,
+    stateName
+  );
+  const options = synth.items.flatMap((i) => i.indicators);
 
-  const isLiteracy = /read|literacy|fln|fluency|wpm|comprehension|phonics|decoding|language|hindi|english|grade [1-8]/i.test(combined);
-  const isNumeracy = /math|numeracy|arithmetic|calculation|number|fractions|stem|science/i.test(combined);
-  const isRetention = /retention|dropout|attendance|migration|enroll|transition|absent|schooling/i.test(combined);
-  const isLeadership = /leader|headmaster|hm|ht|principal|coaching|teacher|mentor|supervis|observation|diet|crp|arp/i.test(combined);
-
-  const options: string[] = [];
-
-  if (isLiteracy) {
-    options.push(
-      `Percentage of target students in ${stateLabel} reading grade-level connected text at ≥45 words per minute with ≥75% comprehension accuracy`,
-      `Reduction in the share of non-readers (0–10 WPM) across targeted government schools in ${stateLabel} by at least 40% over 12 months`,
-      `Percentage point increase in students achieving foundational decoding and phonemic awareness benchmarks in endline assessments`,
-      `Proportion of cohort schools in ${stateLabel} where ≥80% of target-grade students meet state oral reading fluency standards`
-    );
-  }
-
-  if (isNumeracy) {
-    options.push(
-      `Percentage of target-grade students in ${stateLabel} accurately solving grade-level foundational numeracy and word problems (≥75% score)`,
-      `Reduction in students performing below basic number recognition and place-value benchmarks by at least 35% year-over-year`
-    );
-  }
-
-  if (isRetention) {
-    options.push(
-      `Increase in average daily student attendance across targeted schools in ${stateLabel} to ≥85% across the academic year`,
-      `Reduction in annual dropout and seasonal migration-linked transition loss in target grades by ≥50%`,
-      `Percentage of out-of-school or irregular-attending children successfully re-enrolled and retained through bridge learning cycles`
-    );
-  }
-
-  if (isLeadership) {
-    options.push(
-      `Percentage of schools in ${stateLabel} demonstrating sustained instructional leadership routines and protected learning blocks`,
-      `Share of teachers showing measurable improvement in structured pedagogical practice on standardized classroom observation rubrics`
-    );
-  }
-
-  // Add challenge/impact-specific statements
-  const primaryExcerpt = impactStatements[0]?.trim().replace(/[.]+$/, '') || 'intended student learning outcomes';
-  const generalPool = [
-    `Percentage of target students in ${stateLabel} achieving benchmark mastery on standardized endline evaluations aligned to "${primaryExcerpt}"`,
-    `Year-on-year percentile gain in composite student learning outcomes across cohort schools compared to non-intervention baseline`,
-    `Narrowing of learning-outcome equity gaps between bottom-quartile and top-quartile student groups in ${stateLabel} by ≥25%`,
-    `Proportion of students transitioning to the next grade level with verified readiness in core foundational competencies`,
-    `Share of cohort clusters sustaining improved student proficiency scores 6 months post-intensive intervention`,
-    `Net improvement in state/district NAS or SLAS cohort proficiency levels across targeted blocks in ${stateLabel}`,
-    `Percentage of target schools achieving minimum composite quality and student-outcome thresholds on annual academic audits`,
-    `Reduction in intra-district variance in average student achievement scores across urban, rural, and tribal clusters in ${stateLabel}`
+  const fallbackPool = [
+    'Change in average grade-appropriate competency scores between baseline and endline.',
+    'Proportion of students meeting defined, relevant proficiency benchmarks.',
+    'Percentage-point reduction in disparities across identified student groups.',
+    'Distribution of students across beginner, emerging, developing, and proficient competency levels.',
   ];
 
-  // Determine dynamic target count in the [3, 12] range based on challenge & impact richness
-  const domainMatches = [isLiteracy, isNumeracy, isRetention, isLeadership].filter(Boolean).length;
-  const desiredCount = Math.min(12, Math.max(3, 4 + domainMatches * 2 + Math.min(3, impactStatements.length)));
-
-  for (const item of generalPool) {
-    if (options.length >= desiredCount) break;
-    if (!options.includes(item)) {
-      options.push(item);
-    }
+  for (const item of fallbackPool) {
+    if (options.length >= 4) break;
+    if (!options.includes(item)) options.push(item);
   }
 
-  // Guarantee strict 3..12 bounds
-  return options.slice(0, 12);
+  return options.slice(0, 6);
 }

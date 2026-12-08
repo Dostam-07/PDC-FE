@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { LFAMatrix, LFAOutcome } from '../../types/lfa';
 import { useChat } from '../../context/ChatContext';
+import { doesStakeholderMatch, isBeneficiaryStakeholder, synthesizeStakeholderWorkstream } from '../../utils/outcomeSynthesis';
 
 interface OutcomeSelectorModalProps {
   matrix: LFAMatrix;
@@ -206,8 +207,41 @@ export const OutcomeSelectorModal: React.FC<OutcomeSelectorModalProps> = ({
     onClose();
   };
 
-  // Filter library outcomes
-  const filteredLibrary = RECOMMENDED_OUTCOMES_LIBRARY.filter(item => {
+  // Filter library outcomes strictly to currently selected stakeholders + synthesize tailored options
+  const selectedRoles = (matrix.personas || []).map(p => p.role);
+  const tailoredForSelected: CandidateOutcome[] = (matrix.personas || [])
+    .filter(p => !isBeneficiaryStakeholder(p.role))
+    .map((p, idx) => {
+      const ws = synthesizeStakeholderWorkstream(
+        p.role,
+        matrix.challengeStatement || '',
+        matrix.impact?.statement || '',
+        p.responsibilities
+      );
+      return {
+        id: `synth-out-${idx}-${p.role.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        stakeholder: p.role,
+        category: /parent|smc|pta|community|panchayat/i.test(p.role)
+          ? 'Community'
+          : /leader|head|principal|hm|ht/i.test(p.role)
+          ? 'Leadership'
+          : /crp|arp|brp|diet|scert|beo|deo|supervisor|cdpo/i.test(p.role)
+          ? 'System Mentoring'
+          : 'Pedagogy',
+        statement: ws.outcomeStatement,
+        indicator: ws.outcomeIndicator,
+        meansOfVerification: ws.meansOfVerification,
+      };
+    });
+
+  const matchingLibrary = RECOMMENDED_OUTCOMES_LIBRARY.filter(item =>
+    doesStakeholderMatch(selectedRoles, item.stakeholder) &&
+    !tailoredForSelected.some(t => t.statement.toLowerCase() === item.statement.toLowerCase())
+  );
+
+  const availableOutcomes = [...tailoredForSelected, ...matchingLibrary];
+
+  const filteredLibrary = availableOutcomes.filter(item => {
     const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
     const matchesSearch = 
       item.statement.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -245,25 +279,25 @@ export const OutcomeSelectorModal: React.FC<OutcomeSelectorModalProps> = ({
         </div>
 
         {/* Tab Navigation */}
-        <div className="px-5 pt-3 pb-2 border-b border-gray-100 flex items-center justify-between gap-4 shrink-0 bg-white">
-          <div className="flex items-center gap-1.5">
+        <div className="px-5 pt-3 pb-2 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5 shrink-0 bg-white">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               onClick={() => setActiveTab('library')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'library'
                   ? 'bg-purple-50 text-purple-700 border border-purple-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+              <Sparkles className="w-3.5 h-3.5 text-purple-600 shrink-0" />
               <span>Recommended Library</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('current')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'current'
                   ? 'bg-purple-50 text-purple-700 border border-purple-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
@@ -278,13 +312,13 @@ export const OutcomeSelectorModal: React.FC<OutcomeSelectorModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('custom')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'custom'
                   ? 'bg-purple-50 text-purple-700 border border-purple-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
               }`}
             >
-              <Plus className="w-3.5 h-3.5 text-purple-600" />
+              <Plus className="w-3.5 h-3.5 text-purple-600 shrink-0" />
               <span>Add Custom Outcome</span>
             </button>
           </div>
@@ -295,7 +329,7 @@ export const OutcomeSelectorModal: React.FC<OutcomeSelectorModalProps> = ({
               placeholder="Search outcomes..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="text-xs px-2.5 py-1 rounded-md border border-gray-200 focus:outline-none focus:ring-1 focus:ring-purple-500 w-36 sm:w-48"
+              className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-200 focus:outline-none focus:ring-1 focus:ring-purple-500 w-full sm:w-44 bg-gray-50/50"
             />
           )}
         </div>

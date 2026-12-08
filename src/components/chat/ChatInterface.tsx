@@ -37,13 +37,34 @@ export const ChatInterface: React.FC = () => {
   const [welcomeCopied, setWelcomeCopied] = useState(false);
 
   const handleScroll = () => {
-    if (!scrollContainerRef.current) return;
-    const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const msgs = activeConversation?.messages || [];
+    const latestMsg = msgs[msgs.length - 1];
+    const latestEl = latestMsg ? messageRefs.current[latestMsg.id] : null;
+
+    if (latestEl) {
+      const containerRect = container.getBoundingClientRect();
+      const latestRect = latestEl.getBoundingClientRect();
+      // Hide "Latest message" whenever the latest message/reply is already in view
+      const latestInView = latestRect.top < containerRect.bottom - 24;
+      const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 160;
+      setIsAtBottom(latestInView || nearBottom);
+      return;
+    }
+
+    const { scrollTop, scrollHeight, clientHeight } = container;
     const atBottom = scrollHeight - scrollTop - clientHeight < 160;
     setIsAtBottom(atBottom);
   };
 
   const scrollToBottom = (smooth = true) => {
+    const msgs = activeConversation?.messages || [];
+    const latestMsg = msgs[msgs.length - 1];
+    if (latestMsg && messageRefs.current[latestMsg.id]) {
+      scrollToMessageTop(latestMsg.id, smooth);
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
     setIsAtBottom(true);
   };
@@ -52,7 +73,9 @@ export const ChatInterface: React.FC = () => {
     const container = scrollContainerRef.current;
     const targetEl = messageRefs.current[msgId];
     if (container && targetEl) {
-      const topPos = Math.max(0, targetEl.offsetTop - 16);
+      const containerRect = container.getBoundingClientRect();
+      const targetRect = targetEl.getBoundingClientRect();
+      const topPos = Math.max(0, container.scrollTop + (targetRect.top - containerRect.top) - 16);
       container.scrollTo({
         top: topPos,
         behavior: smooth ? 'smooth' : 'auto',
@@ -77,23 +100,23 @@ export const ChatInterface: React.FC = () => {
 
     const newestMsg = msgs[msgs.length - 1];
 
-    // ChatGPT-style scroll behavior:
-    // - When a new AI reply arrives (or switching to a chat ending in an AI reply),
-    //   scroll to the TOP of the generated AI message so the user reads from the beginning.
-    // - When the user sends a message or AI is actively thinking, scroll down to show the prompt & thinking bubble.
+    // ChatGPT / Gemini / Claude-style scroll behavior:
+    // Anchor the latest turn (new user prompt while thinking, or new AI reply)
+    // to the TOP of the viewport instead of pinning it to the bottom.
     if (isConvSwitch || hasNewMessages) {
-      if (newestMsg.sender === 'ai') {
-        requestAnimationFrame(() => {
-          scrollToMessageTop(newestMsg.id, !isConvSwitch);
-        });
-      } else {
-        scrollToBottom(!isConvSwitch);
-      }
+      requestAnimationFrame(() => {
+        scrollToMessageTop(newestMsg.id, !isConvSwitch);
+      });
       return;
     }
 
     if (sending && isAtBottom) {
-      scrollToBottom(true);
+      const lastUserMsg = [...msgs].reverse().find(m => m.sender === 'user');
+      if (lastUserMsg) {
+        requestAnimationFrame(() => {
+          scrollToMessageTop(lastUserMsg.id, true);
+        });
+      }
     }
   }, [activeConversation?.id, activeConversation?.messages, sending]);
 
@@ -136,30 +159,59 @@ What challenge or question would you like to explore today?`;
   return (
     <div className="flex-1 flex flex-col h-full bg-white relative overflow-hidden">
       
-      {/* Messages Stream Container - Editorial Chat Canvas */}
-      <div 
-        ref={scrollContainerRef}
-        onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-2 relative"
-      >
-        {hasMessages ? (
-          activeConversation?.messages.map((msg) => (
-            <div
-              key={msg.id}
-              ref={(el) => {
-                messageRefs.current[msg.id] = el;
-              }}
-            >
-              <MessageItem
-                message={msg}
-                selectedCitationNum={selectedCitationNum}
-                onSelectCitationNum={(num) => setSelectedCitationNum(num)}
-                onOpenFeedback={(msgId) => setFeedbackModalMessageId(msgId)}
-                onToast={(msg) => setToastMessage(msg)}
-              />
-            </div>
-          ))
-        ) : (
+      {/* Messages Area Wrapper (keeps floating "Latest message" pill pinned just above the bottom dock border) */}
+      <div className="flex-1 min-h-0 relative flex flex-col">
+        {/* Messages Stream Container - Editorial Chat Canvas */}
+        <div 
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-2 relative"
+        >
+        {hasMessages ? (() => {
+          const msgs = activeConversation?.messages || [];
+          const priorMsgs = msgs.slice(0, -1);
+          const latestMsg = msgs[msgs.length - 1];
+          return (
+            <>
+              {priorMsgs.map((msg) => (
+                <div
+                  key={msg.id}
+                  ref={(el) => {
+                    messageRefs.current[msg.id] = el;
+                  }}
+                >
+                  <MessageItem
+                    message={msg}
+                    selectedCitationNum={selectedCitationNum}
+                    onSelectCitationNum={(num) => setSelectedCitationNum(num)}
+                    onOpenFeedback={(msgId) => setFeedbackModalMessageId(msgId)}
+                    onToast={(msg) => setToastMessage(msg)}
+                  />
+                </div>
+              ))}
+              {latestMsg && (
+                <div className="min-h-[calc(100%-1.5rem)] flex flex-col">
+                  <div
+                    key={latestMsg.id}
+                    ref={(el) => {
+                      messageRefs.current[latestMsg.id] = el;
+                    }}
+                  >
+                    <MessageItem
+                      message={latestMsg}
+                      selectedCitationNum={selectedCitationNum}
+                      onSelectCitationNum={(num) => setSelectedCitationNum(num)}
+                      onOpenFeedback={(msgId) => setFeedbackModalMessageId(msgId)}
+                      onToast={(msg) => setToastMessage(msg)}
+                    />
+                  </div>
+                  {/* AI Thinking Indicator */}
+                  {sending && <ThinkingBubble />}
+                </div>
+              )}
+            </>
+          );
+        })() : (
           /* Welcome Card + Curated Starter Challenges - compact, perfectly proportioned to fit in one view */
           <div className="h-full flex flex-col justify-center items-center py-2 px-3 sm:px-4 max-w-lg mx-auto animate-fade-in space-y-3">
             <div className="w-full bg-[#f8fafc]/95 hover:bg-[#f8fafc] border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-2xs transition-all">
@@ -215,15 +267,15 @@ What challenge or question would you like to explore today?`;
           </div>
         )}
 
-        {/* AI Thinking Indicator */}
-        {sending && <ThinkingBubble />}
+        {/* AI Thinking Indicator (when no messages yet) */}
+        {!hasMessages && sending && <ThinkingBubble />}
 
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Floating Scroll to Bottom Pill (Appears when user scrolls up to review prior turns) */}
+      {/* Floating Scroll to Bottom Pill (Positioned cleanly just above the bottom dock/input border) */}
       {!isAtBottom && hasMessages && (
-        <div className="absolute bottom-[108px] right-6 z-20 animate-fade-in pointer-events-auto">
+        <div className="absolute bottom-3 right-6 z-20 animate-fade-in pointer-events-auto">
           <button
             type="button"
             onClick={() => scrollToBottom(true)}
@@ -237,6 +289,7 @@ What challenge or question would you like to explore today?`;
           </button>
         </div>
       )}
+      </div>
 
       {/* Bottom Input Slot: Claude-style Interactive Docks OR Normal Input Bar */}
       {isSelectingImpactIndicators && impactIndicatorsMsg?.specificOutput ? (

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Target, Check, ArrowRight, SkipForward, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Target, Check, ArrowRight, SkipForward, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 
 export interface ImpactIndicatorGroup {
@@ -48,8 +48,15 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
 
   const [currentGroupIdx, setCurrentGroupIdx] = useState(0);
   const [selectedKeys, setSelectedKeys] = useState<string[]>(initialSelectedKeys);
+  const [customByGroup, setCustomByGroup] = useState<Record<number, string[]>>({});
+  const [customDraft, setCustomDraft] = useState('');
 
-  const activeGroup = groups[currentGroupIdx] || groups[0];
+  const baseActiveGroup = groups[currentGroupIdx] || groups[0];
+  const activeCustomOptions = customByGroup[currentGroupIdx] || [];
+  const activeGroup: ImpactIndicatorGroup = {
+    impactStatement: baseActiveGroup.impactStatement,
+    options: [...baseActiveGroup.options, ...activeCustomOptions],
+  };
   const hasMultipleGroups = groups.length > 1;
   const isLastGroup = currentGroupIdx >= groups.length - 1;
 
@@ -62,7 +69,22 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
     );
   };
 
-  const totalOptionsCount = groups.reduce((acc, g) => acc + g.options.length, 0);
+  const handleAddCustomIndicator = () => {
+    const trimmed = customDraft.trim();
+    if (!trimmed) return;
+    const existingCount = baseActiveGroup.options.length + activeCustomOptions.length;
+    setCustomByGroup((prev) => ({
+      ...prev,
+      [currentGroupIdx]: [...(prev[currentGroupIdx] || []), trimmed],
+    }));
+    setSelectedKeys((prev) => [...prev, makeKey(currentGroupIdx, existingCount)]);
+    setCustomDraft('');
+  };
+
+  const totalOptionsCount = groups.reduce(
+    (acc, g, idx) => acc + g.options.length + (customByGroup[idx]?.length || 0),
+    0
+  );
   const currentGroupSelectedCount = activeGroup.options.filter((_, oIdx) =>
     selectedKeys.includes(makeKey(currentGroupIdx, oIdx))
   ).length;
@@ -71,7 +93,8 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
     if (selectedKeys.length === 0 || sending) return;
     const chosen: string[] = [];
     groups.forEach((g, gIdx) => {
-      g.options.forEach((opt, oIdx) => {
+      const mergedOptions = [...g.options, ...(customByGroup[gIdx] || [])];
+      mergedOptions.forEach((opt, oIdx) => {
         if (selectedKeys.includes(makeKey(gIdx, oIdx))) {
           chosen.push(opt);
         }
@@ -86,9 +109,9 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
   };
 
   return (
-    <div className="bg-white border border-gray-200/90 rounded-2xl shadow-sm overflow-hidden w-full animate-fade-in font-sans">
+    <div className="bg-white border border-gray-200/90 rounded-2xl shadow-sm overflow-hidden w-full animate-fade-in font-sans flex flex-col max-h-[54vh]">
       {/* Top Header */}
-      <div className="bg-slate-50/80 border-b border-gray-200/80 px-4 py-2.5 flex items-center justify-between gap-2">
+      <div className="shrink-0 bg-slate-50/80 border-b border-gray-200/80 px-4 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
             <Target className="w-3.5 h-3.5" />
@@ -108,7 +131,7 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
       </div>
 
       {/* Active Intended Impact Header with Inline Prev / Next Stepper */}
-      <div className="px-4 pt-3 pb-2">
+      <div className="shrink-0 px-4 pt-3 pb-2">
         <div className="pl-3 border-l-2 border-emerald-500 bg-emerald-50/40 rounded-r-xl py-2 px-3 flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-0.5">
@@ -152,8 +175,8 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
         </div>
       </div>
 
-      {/* Indicators for the Active Impact Statement */}
-      <div className="px-4 pb-3 space-y-1.5 max-h-[220px] overflow-y-auto">
+      {/* Indicators for the Active Impact Statement (only this area scrolls) */}
+      <div className="px-4 pb-3 space-y-1.5 flex-1 min-h-0 overflow-y-auto">
         {activeGroup.options.map((opt, oIdx) => {
           const isSelected = selectedKeys.includes(makeKey(currentGroupIdx, oIdx));
           return (
@@ -187,10 +210,41 @@ export const ImpactIndicatorsCard: React.FC<ImpactIndicatorsCardProps> = ({
             </button>
           );
         })}
+
+        {/* Custom Impact Indicator Input (for adding one or more custom indicators for this impact) */}
+        <div className="pt-2 mt-1 border-t border-gray-100">
+          <div className="text-[10.5px] font-medium text-gray-500 mb-1">
+            Didn&apos;t find the right indicator? Add your own for this impact (you can add multiple):
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={customDraft}
+              onChange={(e) => setCustomDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCustomIndicator();
+                }
+              }}
+              placeholder="Write a custom impact indicator..."
+              className="flex-1 text-[12px] px-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50/70 focus:bg-white focus:outline-none focus:border-purple-400 text-gray-800 placeholder-gray-400"
+            />
+            <button
+              type="button"
+              onClick={handleAddCustomIndicator}
+              disabled={!customDraft.trim()}
+              className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11.5px] font-semibold flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Footer CTAs: Skip & Next / Done */}
-      <div className="px-4 py-3 bg-gray-50/70 border-t border-gray-200/80 flex items-center justify-between gap-3">
+      {/* Footer CTAs: Skip & Next / Done (always pinned) */}
+      <div className="shrink-0 px-4 py-2.5 bg-gray-50/70 border-t border-gray-200/80 flex items-center justify-between gap-3">
         <button
           type="button"
           onClick={handleSkip}

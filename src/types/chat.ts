@@ -34,16 +34,35 @@ export interface ProactiveSuggestion {
   quickAction: string;
 }
 
+export interface ReviewNudge {
+  sourceSectionId: string;
+  sourceSectionLabel: string;
+  affectedSections: Array<{
+    id: string;
+    label: string;
+  }>;
+  message: string;
+}
+
+export interface PendingReviewItem {
+  sourceSectionId: string;
+  sourceSectionLabel: string;
+  reason: string;
+  timestamp: number;
+}
+
 export interface ChatMessage {
   id: string;
   sender: 'user' | 'ai' | 'system';
   text: string;
   timestamp: string;
   quickReplies?: string[];
+  multiSelectQuickReplies?: boolean;
   sources?: SourceCitation[];
   transparency?: TransparencyMetadata;
   lfaMatrix?: LFAMatrix;
   proactiveSuggestion?: ProactiveSuggestion;
+  reviewNudge?: ReviewNudge;
   documentData?: any;
   conflictFound?: {
     message: string;

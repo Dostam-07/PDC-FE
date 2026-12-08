@@ -515,9 +515,15 @@ export const LFATableGrid: React.FC<LFATableGridProps> = ({ matrix, highlightedR
                       rowSpan={totalRowCount}
                       className="py-3.5 px-3.5 border-r border-gray-200/80 align-top bg-purple-50/20 text-gray-900 font-serif text-[12.5px] leading-relaxed"
                     >
-                      <p>
-                        {matrix.impact?.statement || matrix.goal || "Grade 2-3 primary students achieve benchmark oral reading fluency (45+ WPM) and reading comprehension."}
-                      </p>
+                      <div className="space-y-2">
+                        {(matrix.impact?.statement || matrix.goal || "Grade 2-3 primary students achieve benchmark oral reading fluency (45+ WPM) and reading comprehension.")
+                          .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
+                          .map(s => s.trim())
+                          .filter(Boolean)
+                          .map((stmt, sIdx) => (
+                            <p key={sIdx}>{stmt}</p>
+                          ))}
+                      </div>
                     </td>
                   )}
 

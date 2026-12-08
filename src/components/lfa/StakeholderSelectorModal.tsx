@@ -323,25 +323,25 @@ export const StakeholderSelectorModal: React.FC<StakeholderSelectorModalProps> =
         </div>
 
         {/* Tab Navigation */}
-        <div className="px-5 pt-3 pb-2 border-b border-gray-100 flex items-center justify-between gap-4 shrink-0 bg-white">
-          <div className="flex items-center gap-1.5">
+        <div className="px-5 pt-3 pb-2 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5 shrink-0 bg-white">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               onClick={() => setActiveTab('library')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'library'
                   ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+              <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               <span>Recommended Library</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('current')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'current'
                   ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
@@ -356,13 +356,13 @@ export const StakeholderSelectorModal: React.FC<StakeholderSelectorModalProps> =
             <button
               type="button"
               onClick={() => setActiveTab('custom')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'custom'
                   ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
               }`}
             >
-              <Plus className="w-3.5 h-3.5 text-indigo-600" />
+              <Plus className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               <span>Add Custom Role</span>
             </button>
           </div>
@@ -374,7 +374,7 @@ export const StakeholderSelectorModal: React.FC<StakeholderSelectorModalProps> =
               placeholder="Search roles (e.g. DIET, CRP, Teacher)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg w-52 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-gray-50/50"
+              className="text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg w-full sm:w-44 focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-gray-50/50"
             />
           )}
         </div>

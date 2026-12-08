@@ -1,16 +1,18 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { Conversation, ChatMessage, SourceCitation, LFAVersion } from '../types/chat';
+import { Conversation, ChatMessage, SourceCitation, LFAVersion, PendingReviewItem } from '../types/chat';
 import { LFAMatrix, LFAOutcome, LFAActivity, LFAOutput } from '../types/lfa';
+import { detectEditedSectionId, buildDownstreamReviewNudge } from '../utils/sectionNudges';
+import { selectOptionalChallengeProbe, synthesizeChallengeDraft } from '../utils/challengeStatement';
 import { pdcApiService, RealConversation, RealDraft, ImpactReview } from '../services/pdcApiService';
-import { handleConversationalRefinement, findStakeholderDef } from '../utils/conversationRefinement';
+import { handleConversationalRefinement, findStakeholderDef, KNOWN_STAKEHOLDERS } from '../utils/conversationRefinement';
 import { detectStateInText, hasGeographicState, isChallengeIntent, isImpactIntent } from '../utils/contextProbing';
 import { getDefaultSources } from '../utils/sourceCitations';
 import { generateSmartChatName, cleanTruncatedTitle } from '../utils/chatNaming';
 import { useAuth } from './AuthContext';
 import { getLocalizedText } from '../utils/i18n';
-import { generateImpactIndicatorOptions } from '../utils/impactIndicators';
+import { generateImpactIndicatorOptions, selectImpactProbes, synthesizeImpactAndIndicators } from '../utils/impactIndicators';
+import { isBeneficiaryStakeholder, synthesizeStakeholderWorkstream, synthesizeInputsAndResources } from '../utils/outcomeSynthesis';
 import { deriveOutputIndicator } from '../utils/outputIndicators';
-import { triggerCelebratoryConfetti } from '../utils/confetti';
 
 const VERSION_WINDOW_MS = 60 * 1000;
 
@@ -86,7 +88,7 @@ interface ChatContextType {
   confirmImpact: (scopeAnswers?: Array<{ id: string; answer?: string | null }>) => Promise<void>;
   confirmImpactIndicators: (selectedIndicators: string[]) => Promise<void>;
   skipImpactIndicators: () => Promise<void>;
-  requestImpactIndicators: (impactStatements?: string[], options?: { resetIndicators?: boolean }) => void;
+  requestImpactIndicators: (impactStatements?: string[], options?: { resetIndicators?: boolean; appendIndicators?: boolean }) => void;
   confirmStakeholders: (stakeholders: string[], customDetails?: Record<string, { description: string; isStateSpecific: boolean }>) => Promise<void>;
   uploadDocument: (file: File) => Promise<void>;
   submitFeedback: (messageId: string, type: 'up' | 'down', comments?: string) => Promise<void>;
@@ -102,6 +104,11 @@ interface ChatContextType {
   setHighlightedRowId: (id: string | null) => void;
   selectedCitationNum: number | null;
   setSelectedCitationNum: (num: number | null) => void;
+  pendingReviewSections: Record<string, PendingReviewItem>;
+  clearPendingReview: (sectionId: string) => void;
+  clearAllPendingReviews: () => void;
+  focusedSectionRequest: { sectionId: string; nonce: number } | null;
+  requestFocusSection: (sectionId: string) => void;
   resetAllExamples: () => void;
   notifyFrameworkReady: (stateName?: string) => void;
 }
@@ -268,6 +275,41 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [showDiffAnnotations, setShowDiffAnnotations] = useState<boolean>(true);
   const [highlightedRowId, setHighlightedRowId] = useState<string | null>(null);
   const [selectedCitationNum, setSelectedCitationNum] = useState<number | null>(null);
+  const [focusedSectionRequest, setFocusedSectionRequest] = useState<{ sectionId: string; nonce: number } | null>(null);
+
+  const requestFocusSection = (sectionId: string) => {
+    setFocusedSectionRequest({ sectionId, nonce: Date.now() });
+  };
+
+  const clearPendingReview = (sectionId: string) => {
+    setActiveConversation(prev => {
+      if (!prev) return null;
+      const existing = (prev.context?.pendingReviewSections || {}) as Record<string, PendingReviewItem>;
+      if (!existing[sectionId]) return prev;
+      const next = { ...existing };
+      delete next[sectionId];
+      return {
+        ...prev,
+        context: {
+          ...prev.context,
+          pendingReviewSections: next,
+        },
+      };
+    });
+  };
+
+  const clearAllPendingReviews = () => {
+    setActiveConversation(prev => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        context: {
+          ...prev.context,
+          pendingReviewSections: {},
+        },
+      };
+    });
+  };
 
   // Cache messages, versions, matrix, workflow state (and a full snapshot) in localStorage
   // so switching documents never loses what the user left behind
@@ -317,11 +359,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Poll for background run completion
   // Helper to append the 100% ready message prompting the user to check the right preview panel
   const notifyFrameworkReady = (stateName: string, matrix?: LFAMatrix, targetConvId?: string) => {
-    // Trigger celebratory confetti milestone!
-    setTimeout(() => {
-      triggerCelebratoryConfetti();
-    }, 200);
-
     setActiveConversation(prev => {
       if (!prev) return null;
       // Never leak a completion notice into a different document
@@ -809,21 +846,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (newChatPendingRef.current) return;
 
     if (activeConversation && isBlankConversation(activeConversation)) {
-      // Already on an untouched new document - keep it as is.
+      // Already on an untouched new document - reset transient state and keep it as is.
+      setPreviewVersionId(null);
+      setHighlightedRowId(null);
+      setActiveSources(null);
+      setGeneratingProgress(null);
       setNotice(null);
       setTimeout(() => setNotice('You are already on a new document. Start typing to begin.'), 30);
-      return;
-    }
-
-    // A blank document may already exist elsewhere in the list - open that one
-    // instead of piling up more empty "New Document" entries.
-    const existingBlank = conversations.find(
-      c => c.id !== activeConversation?.id && !getDeletedConversationIds().has(c.id) && isBlankConversation(c)
-    );
-    if (existingBlank) {
-      selectConversation(existingBlank.id);
-      setNotice(null);
-      setTimeout(() => setNotice('You already have an empty document - opening it for you.'), 30);
       return;
     }
 
@@ -832,43 +861,42 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCreatingNewChat(true);
     try {
       let created: RealConversation | null = null;
-      let lastError: unknown = null;
       for (let attempt = 0; attempt < 2 && !created; attempt++) {
         try {
           created = await pdcApiService.createConversation();
-        } catch (err) {
-          lastError = err;
+        } catch {
           if (attempt === 0) {
             await new Promise(resolve => setTimeout(resolve, 400));
           }
         }
       }
 
-      if (!created?.id) throw lastError || new Error('Failed to create conversation');
+      const convId = created?.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
       // Ensure newly created ID is not marked as deleted
       const deletedIds = getDeletedConversationIds();
-      if (deletedIds.has(created.id)) {
-        deletedIds.delete(created.id);
+      if (deletedIds.has(convId)) {
+        deletedIds.delete(convId);
         try {
           localStorage.setItem(DELETED_CONVS_STORAGE_KEY, JSON.stringify(Array.from(deletedIds)));
         } catch {}
       }
 
       const newConv: Conversation = {
-        id: created.id,
+        id: convId,
         title: 'New Document',
-        updatedAt: created.updated_at || new Date().toISOString(),
-        context: { backendState: created.state || 'awaiting_challenge' },
+        updatedAt: created?.updated_at || new Date().toISOString(),
+        context: { backendState: created?.state || 'awaiting_challenge' },
         messages: [],
       };
 
       // Reset transient view state tied to the previous document
       setPreviewVersionId(null);
       setHighlightedRowId(null);
+      setActiveSources(null);
       setGeneratingProgress(null);
 
-      setConversations(prev => [newConv, ...prev.filter(c => c.id !== created!.id)]);
+      setConversations(prev => [newConv, ...prev.filter(c => c.id !== convId)]);
       setActiveConversation(newConv);
       activeConversationIdRef.current = newConv.id;
       saveConversationSnapshot(newConv);
@@ -950,81 +978,284 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const knownState = existingState || detectedStateInInput;
       const pendingChallenge = activeConversation.context?.pendingChallenge;
 
-      // =========================================================================
-      // STEP 2: USER TELLS THE STATE (In response to probe.state / awaiting_state)
-      // =========================================================================
-      if (backendState === 'awaiting_state' || pendingChallenge) {
-        // User is answering the state question!
-        const selectedState = detectedStateInInput || detectStateInText(text) || text.trim().replace(/^(in|for|across)\s+/i, '').split(/[(,]/)[0].trim() || 'National Scope';
+      const formatChallengeDraftMessage = (draftResult: ReturnType<typeof synthesizeChallengeDraft>, stateName: string): ChatMessage => {
+        const evidenceLines = draftResult.evidenceRows
+          .map((r) => `- **${r.classification}:** ${r.evidence} *(${r.source})*`)
+          .join('\n');
+        const verifyBlock =
+          draftResult.toVerify.length > 0
+            ? `\n\n**To verify:**\n${draftResult.toVerify.map((v) => `- ${v}`).join('\n')}`
+            : '';
 
-        try {
-          localStorage.setItem(`pdc.state.${convId}`, selectedState);
-        } catch {}
-
-        const baseChallenge = (pendingChallenge || activeConversation.context?.challenge || text.trim()).trim().replace(/[.]+$/, '');
-        let groundedChallenge = baseChallenge;
-        if (!detectStateInText(baseChallenge)) {
-          if (/across|in government|in primary|in schools/i.test(baseChallenge)) {
-            groundedChallenge = `${baseChallenge} in ${selectedState}.`;
-          } else {
-            groundedChallenge = `${baseChallenge} across government primary schools in ${selectedState}.`;
-          }
-        }
-
-        const smartTitle = generateSmartChatName(groundedChallenge, selectedState);
-
-        // "after state ask about the intended impact"
-        const impactAskMsg: ChatMessage = {
-          id: `msg-impact-ask-${Date.now()}`,
+        return {
+          id: `msg-challenge-draft-${Date.now()}`,
           sender: 'ai',
-          text: getLocalizedText('ask.impact', currentLang, { STATE: selectedState, CHALLENGE: groundedChallenge }),
+          text:
+            `Here is your drafted **Challenge Statement** for **${stateName}** (also synced to the right panel where you can edit it directly):\n\n` +
+            `> ${draftResult.challengeStatement}\n\n` +
+            `**Supporting evidence & context:**\n${evidenceLines}${verifyBlock}\n\n` +
+            `You can edit this directly on the right, reply with refinements, **Explore further**, or **Accept & continue** to define your intended Impact.`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          i18nKey: 'ask.impact',
-          i18nVariables: { STATE: selectedState, CHALLENGE: groundedChallenge },
+          sources: draftResult.sources,
+          quickReplies: ['Accept & continue', 'Explore further'],
         };
+      };
+
+      const commitChallengeDraft = (
+        initialProblem: string,
+        stateName: string,
+        probeAnswers: string[],
+        explorationNotes: string[],
+        cleanStateProbes = false
+      ) => {
+        const draftResult = synthesizeChallengeDraft({
+          initialProblem,
+          stateName,
+          probeAnswers,
+          explorationNotes,
+        });
+        const smartTitle = generateSmartChatName(draftResult.challengeStatement, stateName);
+        const draftMsg = formatChallengeDraftMessage(draftResult, stateName);
 
         const currentMat = activeConversation.context?.lfaMatrix;
-        let updatedMat = currentMat;
-        if (currentMat) {
-          updatedMat = {
-            ...currentMat,
-            title: smartTitle,
-            challengeStatement: groundedChallenge,
-          };
-          updateLFAMatrix(updatedMat, `Grounded challenge to ${selectedState}`);
+        const updatedMat: LFAMatrix | undefined = currentMat
+          ? {
+              ...currentMat,
+              title: smartTitle,
+              challengeStatement: draftResult.challengeStatement,
+            }
+          : undefined;
+
+        if (updatedMat) {
+          updateLFAMatrix(updatedMat, `Updated Challenge Statement for ${stateName}`);
         }
 
-        pdcApiService.postMessage(convId, { text: `Target state: ${selectedState}.` }).catch(err => {
-          console.warn('[ChatContext] backend post error on state grounding:', err);
+        pdcApiService.postMessage(convId, { text: draftResult.challengeStatement }).catch(err => {
+          console.warn('[ChatContext] backend post error on challenge draft:', err);
         });
-
         setConversations(prev => prev.map(c => c.id === convId ? { ...c, title: smartTitle } : c));
         pdcApiService.patchTitle(convId, smartTitle).catch(() => {});
 
         setActiveConversation(prev => {
           if (!prev) return null;
-          // Clear state selection quick reply pills from previous probe messages once state is given
-          const cleanedMessages = prev.messages.map(m => {
-            if (m.i18nKey === 'probe.state' || m.id.startsWith('msg-state-probe') || m.quickReplies?.some(r => r.includes('Pan-India') || r.includes('Punjab') || r.includes('Bihar'))) {
-              return { ...m, quickReplies: undefined };
-            }
-            return m;
-          });
+          const cleanedMessages = cleanStateProbes
+            ? prev.messages.map(m => {
+                if (m.i18nKey === 'probe.state' || m.id.startsWith('msg-state-probe') || m.quickReplies?.some(r => r.includes('Pan-India') || r.includes('Punjab') || r.includes('Bihar'))) {
+                  return { ...m, quickReplies: undefined };
+                }
+                return m;
+              })
+            : prev.messages;
           return {
             ...prev,
             title: smartTitle,
             context: {
               ...prev.context,
-              challenge: groundedChallenge,
+              challenge: draftResult.challengeStatement,
+              challengeInitialProblem: initialProblem,
+              challengeProbeAnswers: probeAnswers,
+              challengeExplorationNotes: explorationNotes,
               pendingChallenge: undefined,
               needsStateGrounding: false,
-              detectedState: selectedState,
-              backendState: 'awaiting_impact',
+              detectedState: stateName,
+              backendState: 'reviewing_challenge',
               lfaMatrix: updatedMat || prev.context?.lfaMatrix,
             },
-            messages: [...cleanedMessages, impactAskMsg],
+            messages: [...cleanedMessages, draftMsg],
           };
         });
+      };
+
+      // =========================================================================
+      // STEP 2: USER TELLS THE STATE (In response to probe.state / awaiting_state)
+      // =========================================================================
+      if (backendState === 'awaiting_state' || pendingChallenge) {
+        const isSkippedState = /^skip\b/i.test(text.trim());
+        const selectedState = isSkippedState
+          ? 'India'
+          : (detectedStateInInput || detectStateInText(text) || text.trim().replace(/^(in|for|across)\s+/i, '').split(/[(,]/)[0].trim() || 'India');
+
+        try {
+          localStorage.setItem(`pdc.state.${convId}`, selectedState);
+        } catch {}
+
+        const initialProblem = (activeConversation.context?.challengeInitialProblem || pendingChallenge || activeConversation.context?.challenge || text.trim()).trim();
+        const maxOptionalProbes = typeof activeConversation.context?.challengeMaxProbes === 'number'
+          ? activeConversation.context.challengeMaxProbes
+          : 1; // 1 mandatory clarification (state) was asked -> max 1 optional probe (§2.1)
+
+        const optionalProbe = selectOptionalChallengeProbe(initialProblem, selectedState, 0, maxOptionalProbes, []);
+        if (optionalProbe) {
+          const probeMsg: ChatMessage = {
+            id: `msg-challenge-probe-${Date.now()}`,
+            sender: 'ai',
+            text: optionalProbe.question,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            quickReplies: optionalProbe.quickReplies,
+            multiSelectQuickReplies: true,
+          };
+
+          setActiveConversation(prev => {
+            if (!prev) return null;
+            const cleanedMessages = prev.messages.map(m => {
+              if (m.i18nKey === 'probe.state' || m.id.startsWith('msg-state-probe') || m.quickReplies?.some(r => r.includes('Pan-India') || r.includes('Punjab') || r.includes('Bihar'))) {
+                return { ...m, quickReplies: undefined };
+              }
+              return m;
+            });
+            return {
+              ...prev,
+              context: {
+                ...prev.context,
+                challenge: initialProblem,
+                challengeInitialProblem: initialProblem,
+                challengeProbeAnswers: [],
+                challengeProbesAsked: 1,
+                challengeMaxProbes: maxOptionalProbes,
+                pendingChallenge: undefined,
+                needsStateGrounding: false,
+                detectedState: selectedState,
+                backendState: 'probing_challenge',
+              },
+              messages: [...cleanedMessages, probeMsg],
+            };
+          });
+          return;
+        }
+
+        commitChallengeDraft(initialProblem, selectedState, [], [], true);
+        return;
+      }
+
+      // =========================================================================
+      // STEP 2B: OPTIONAL CHALLENGE PROBING (Core Product Rule §2.1)
+      // =========================================================================
+      if (backendState === 'probing_challenge') {
+        const stateName = knownState || 'your state';
+        const initialProblem = activeConversation.context?.challengeInitialProblem || activeConversation.context?.challenge || '';
+        const prevAnswers: string[] = activeConversation.context?.challengeProbeAnswers || [];
+        const probesAsked: number = activeConversation.context?.challengeProbesAsked || 1;
+        const maxProbes: number = activeConversation.context?.challengeMaxProbes ?? 2;
+        const isSkip = /^(skip|draft now|skip and draft now)/i.test(text.trim());
+
+        const nextAnswers = isSkip ? prevAnswers : [...prevAnswers, text.trim()];
+        if (!isSkip && probesAsked < maxProbes) {
+          const nextProbe = selectOptionalChallengeProbe(initialProblem, stateName, probesAsked, maxProbes, nextAnswers);
+          if (nextProbe) {
+            const probeMsg: ChatMessage = {
+              id: `msg-challenge-probe-${Date.now()}`,
+              sender: 'ai',
+              text: nextProbe.question,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              quickReplies: nextProbe.quickReplies,
+              multiSelectQuickReplies: true,
+            };
+            setActiveConversation(prev => {
+              if (!prev) return null;
+              return {
+                ...prev,
+                context: {
+                  ...prev.context,
+                  challengeProbeAnswers: nextAnswers,
+                  challengeProbesAsked: probesAsked + 1,
+                },
+                messages: [...prev.messages, probeMsg],
+              };
+            });
+            return;
+          }
+        }
+
+        commitChallengeDraft(initialProblem, stateName, nextAnswers, []);
+        return;
+      }
+
+      // =========================================================================
+      // STEP 2C & 2D: REVIEWING / EXPLORING CHALLENGE STATEMENT (§2.3, §3.4, §6.5)
+      // =========================================================================
+      if (backendState === 'reviewing_challenge' || backendState === 'exploring_challenge') {
+        const stateName = knownState || 'your state';
+        const initialProblem = activeConversation.context?.challengeInitialProblem || activeConversation.context?.challenge || '';
+        const probeAnswers: string[] = activeConversation.context?.challengeProbeAnswers || [];
+        const explorationNotes: string[] = activeConversation.context?.challengeExplorationNotes || [];
+        const lowerTrim = text.trim().toLowerCase();
+
+        if (/^(accept|accept & continue|looks good|continue|proceed|done|next)/i.test(lowerTrim)) {
+          const finalChallenge = activeConversation.context?.lfaMatrix?.challengeStatement || activeConversation.context?.challenge || initialProblem;
+          const impactAskMsg: ChatMessage = {
+            id: `msg-impact-ask-${Date.now()}`,
+            sender: 'ai',
+            text: getLocalizedText('ask.impact', currentLang, { STATE: stateName, CHALLENGE: finalChallenge }),
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            i18nKey: 'ask.impact',
+            i18nVariables: { STATE: stateName, CHALLENGE: finalChallenge },
+          };
+          setActiveConversation(prev => {
+            if (!prev) return null;
+            return {
+              ...prev,
+              context: {
+                ...prev.context,
+                backendState: 'awaiting_impact',
+              },
+              messages: [...prev.messages, impactAskMsg],
+            };
+          });
+          return;
+        }
+
+        if (/^explore further$/i.test(lowerTrim)) {
+          const exploreMsg: ChatMessage = {
+            id: `msg-challenge-explore-${Date.now()}`,
+            sender: 'ai',
+            text: `We can deepen our understanding of this challenge in **${stateName}** by exploring:\n- Contributing factors & classroom/school conditions\n- How different stakeholders experience this challenge\n- Existing strengths or schools where this is less evident\n\nShare any additional observations or pick an area below (or select **Draft updated statement** when ready).`,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            quickReplies: [
+              'Contributing factors & classroom conditions',
+              'Stakeholder perspectives (teachers, parents, leaders)',
+              'Draft updated statement',
+            ],
+          };
+          setActiveConversation(prev => {
+            if (!prev) return null;
+            return {
+              ...prev,
+              context: {
+                ...prev.context,
+                backendState: 'exploring_challenge',
+              },
+              messages: [...prev.messages, exploreMsg],
+            };
+          });
+          return;
+        }
+
+        if (/^draft updated statement$/i.test(lowerTrim)) {
+          commitChallengeDraft(initialProblem, stateName, probeAnswers, explorationNotes);
+          return;
+        }
+
+        // User selected an exploration prompt or typed a refinement/observation
+        if (
+          backendState === 'exploring_challenge' &&
+          (/^(contributing factors|stakeholder perspectives)/i.test(lowerTrim))
+        ) {
+          const followUp = lowerTrim.startsWith('contributing')
+            ? `What specific classroom practices, resource gaps, or school conditions seem to be driving this challenge in **${stateName}**?`
+            : `How do teachers, school leaders, or parents currently experience or describe this challenge in **${stateName}**?`;
+          const followUpMsg: ChatMessage = {
+            id: `msg-challenge-explore-q-${Date.now()}`,
+            sender: 'ai',
+            text: followUp,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            quickReplies: ['Draft updated statement'],
+          };
+          setActiveConversation(prev => (prev ? { ...prev, messages: [...prev.messages, followUpMsg] } : null));
+          return;
+        }
+
+        const nextNotes = [...explorationNotes, text.trim()];
+        commitChallengeDraft(initialProblem, stateName, probeAnswers, nextNotes);
         return;
       }
 
@@ -1042,61 +1273,49 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ) || (backendState === 'awaiting_challenge' && !hasAskedForImpact && !knownState);
       const isChallenge = isChallengeIntent(text, activeConversation.context);
       if (isInitialChallengeStage && isChallenge && !activeConversation.context?.lfaMatrix?.outcomes?.length) {
-        // 1A. State was ALREADY mentioned in the initial challenge!
+        // 1A. State was ALREADY mentioned in the initial challenge! (0 mandatory clarifications -> max 2 optional probes)
         if (detectedStateInInput) {
           const stateName = detectedStateInInput;
           try {
             localStorage.setItem(`pdc.state.${convId}`, stateName);
           } catch {}
 
-          const smartTitle = generateSmartChatName(text.trim(), stateName);
-          const impactAskMsg: ChatMessage = {
-            id: `msg-impact-ask-${Date.now()}`,
-            sender: 'ai',
-            text: getLocalizedText('ask.impact', currentLang, { STATE: stateName, CHALLENGE: text.trim() }),
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            i18nKey: 'ask.impact',
-            i18nVariables: { STATE: stateName, CHALLENGE: text.trim() },
-          };
-
-          const currentMat = activeConversation.context?.lfaMatrix;
-          let updatedMat = currentMat;
-          if (currentMat) {
-            updatedMat = {
-              ...currentMat,
-              title: smartTitle,
-              challengeStatement: text.trim(),
+          const optionalProbe = selectOptionalChallengeProbe(text.trim(), stateName, 0, 2, []);
+          if (optionalProbe) {
+            const probeMsg: ChatMessage = {
+              id: `msg-challenge-probe-${Date.now()}`,
+              sender: 'ai',
+              text: optionalProbe.question,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              quickReplies: optionalProbe.quickReplies,
+              multiSelectQuickReplies: true,
             };
-            updateLFAMatrix(updatedMat, `Grounded challenge in ${stateName}`);
+            setActiveConversation(prev => {
+              if (!prev) return null;
+              return {
+                ...prev,
+                context: {
+                  ...prev.context,
+                  challenge: text.trim(),
+                  challengeInitialProblem: text.trim(),
+                  challengeProbeAnswers: [],
+                  challengeProbesAsked: 1,
+                  challengeMaxProbes: 2,
+                  needsStateGrounding: false,
+                  detectedState: stateName,
+                  backendState: 'probing_challenge',
+                },
+                messages: [...prev.messages, probeMsg],
+              };
+            });
+            return;
           }
 
-          pdcApiService.postMessage(convId, { text: text.trim() }).catch(err => {
-            console.warn('[ChatContext] backend post error on initial challenge:', err);
-          });
-
-          setConversations(prev => prev.map(c => c.id === convId ? { ...c, title: smartTitle } : c));
-          pdcApiService.patchTitle(convId, smartTitle).catch(() => {});
-
-          setActiveConversation(prev => {
-            if (!prev) return null;
-            return {
-              ...prev,
-              title: smartTitle,
-              context: {
-                ...prev.context,
-                challenge: text.trim(),
-                needsStateGrounding: false,
-                detectedState: stateName,
-                backendState: 'awaiting_impact',
-                lfaMatrix: updatedMat || prev.context?.lfaMatrix,
-              },
-              messages: [...prev.messages, impactAskMsg],
-            };
-          });
+          commitChallengeDraft(text.trim(), stateName, [], []);
           return;
         }
 
-        // 1B. State was NOT mentioned -> Ask state / probe state with quick replies
+        // 1B. State was NOT mentioned -> Ask state (1 mandatory clarification -> max 1 optional probe afterwards)
         const stateProbeMsg: ChatMessage = {
           id: `msg-state-probe-${Date.now()}`,
           sender: 'ai',
@@ -1105,10 +1324,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           i18nKey: 'probe.state',
           i18nVariables: { CHALLENGE: text.trim() },
           quickReplies: [
-            "In Punjab (Primary Schools)",
-            "In Rajasthan (300 Primary Schools & Tribal Belts)",
-            "In Bihar (Rural Primary Clusters)",
-            "National / Pan-India Scope"
+            "Punjab",
+            "Rajasthan",
+            "Bihar",
+            "India / Nationwide",
+            "Skip"
           ]
         };
 
@@ -1125,6 +1345,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             context: {
               ...prev.context,
               challenge: text.trim(),
+              challengeInitialProblem: text.trim(),
+              challengeMaxProbes: 1,
               pendingChallenge: text.trim(),
               needsStateGrounding: true,
               backendState: 'awaiting_state',
@@ -1136,10 +1358,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // =========================================================================
-      // STEP 3: USER TELLS THE INTENDED IMPACT
+      // STEP 3: USER TELLS THE INTENDED IMPACT (1-round selective probe + simultaneous Impact & Indicators)
       // =========================================================================
       const isImpactInput = (
         backendState === 'awaiting_impact' || 
+        backendState === 'probing_impact' ||
         backendState === 'reviewing_impact' || 
         hasAskedForImpact ||
         (Boolean(activeConversation.context?.challenge) && isImpactIntent(text))
@@ -1147,7 +1370,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (isImpactInput && !activeConversation.context?.lfaMatrix?.outcomes?.length) {
         // Only ask for state if state was genuinely never provided AND we are not already in awaiting_impact
-        if (!knownState && backendState !== 'awaiting_impact' && backendState !== 'reviewing_impact' && !hasAskedForImpact) {
+        if (!knownState && backendState !== 'awaiting_impact' && backendState !== 'probing_impact' && backendState !== 'reviewing_impact' && !hasAskedForImpact) {
           const challengeSoFar = activeConversation.context?.challenge || text.trim();
           const stateProbeMsg: ChatMessage = {
             id: `msg-state-probe-${Date.now()}`,
@@ -1157,10 +1380,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             i18nKey: 'probe.state',
             i18nVariables: { CHALLENGE: challengeSoFar },
             quickReplies: [
-              "In Punjab (Primary Schools)",
-              "In Rajasthan (300 Primary Schools & Tribal Belts)",
-              "In Bihar (Rural Primary Clusters)",
-              "National / Pan-India Scope"
+              "Punjab",
+              "Rajasthan",
+              "Bihar",
+              "India / Nationwide",
+              "Skip"
             ]
           };
 
@@ -1181,15 +1405,57 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
-        // Split by lines or distinct sentences so 1 sentence = 1 impact statement
-        const rawLines = text
-          .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
-          .map(l => l.trim().replace(/^[-*•\d.]+\s*/, ''))
-          .filter(Boolean);
-        const impactStatements = rawLines.length > 0 ? rawLines : [text.trim()];
-        const primaryImpact = impactStatements[0];
         const activeState = knownState || 'your state';
         const challengeText = activeConversation.context?.challenge || `Programme Design in ${activeState}`;
+
+        // 1-round selective probe (§2.5, §2.6, §3.2): only when entering from awaiting_impact
+        if (backendState === 'awaiting_impact') {
+          const probe = selectImpactProbes(text, challengeText, activeState);
+          if (probe) {
+            const probeMsg: ChatMessage = {
+              id: `msg-impact-probe-${Date.now()}`,
+              sender: 'ai',
+              text:
+                `${probe.questions.join('\n\n')}\n\n` +
+                `*Answering these questions may help make your Impact and Impact Indicators more meaningful and contextualised. You can also skip and generate an initial draft.*`,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              quickReplies: probe.quickReplies,
+              multiSelectQuickReplies: true,
+            };
+            setActiveConversation(prev => {
+              if (!prev) return null;
+              return {
+                ...prev,
+                context: {
+                  ...prev.context,
+                  impactInitialInput: text.trim(),
+                  backendState: 'probing_impact',
+                },
+                messages: [...prev.messages, probeMsg],
+              };
+            });
+            return;
+          }
+        }
+
+        const initialImpactInput =
+          backendState === 'probing_impact'
+            ? (activeConversation.context?.impactInitialInput || text.trim())
+            : text.trim();
+        const probeAnswers =
+          backendState === 'probing_impact' && !/^(skip|draft now|skip and draft now)/i.test(text.trim())
+            ? [text.trim()]
+            : [];
+
+        const synth = synthesizeImpactAndIndicators(
+          initialImpactInput,
+          challengeText,
+          activeState,
+          probeAnswers
+        );
+
+        const impactStatements = synth.items.map(i => i.statement);
+        const primaryImpact = impactStatements[0];
 
         const currentMat = activeConversation.context?.lfaMatrix;
         const smartTitle = activeConversation.title && activeConversation.title !== 'New Document'
@@ -1202,8 +1468,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               title: smartTitle,
               challengeStatement: challengeText,
               impact: {
-                statement: impactStatements.join('\n\n'),
-                indicators: currentMat.impact?.indicators || '',
+                statement: synth.combinedStatements,
+                indicators: '',
               },
               goal: primaryImpact,
             }
@@ -1212,7 +1478,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               frameworkType: 'Foundational Literacy & Numeracy (FLN)',
               challengeStatement: challengeText,
               impact: {
-                statement: impactStatements.join('\n\n'),
+                statement: synth.combinedStatements,
                 indicators: '',
               },
               goal: primaryImpact,
@@ -1225,7 +1491,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               risks: [],
             };
 
-        updateLFAMatrix(updatedMat, 'Intended Impact defined by user');
+        updateLFAMatrix(updatedMat, 'Intended Impact & Impact Indicators drafted');
 
         pdcApiService.postMessage(convId, { text: primaryImpact }).catch(err => {
           console.warn('[ChatContext] backend post error on impact statement:', err);
@@ -1234,17 +1500,28 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setConversations(prev => prev.map(c => c.id === convId ? { ...c, title: smartTitle } : c));
         pdcApiService.patchTitle(convId, smartTitle).catch(() => {});
 
-        // Generate 3 to 12 tailored Impact Indicator options PER impact statement
-        const impactGroups = impactStatements.map((stmt) => ({
-          impactStatement: stmt,
-          options: generateImpactIndicatorOptions([stmt], activeState, challengeText),
-        }));
+        // Generate grouped Impact Indicator options (1–2 synthesized + alternatives per statement)
+        const impactGroups = synth.items.map((item) => {
+          const alts = generateImpactIndicatorOptions([item.statement], activeState, challengeText);
+          const merged = Array.from(new Set([...item.indicators, ...alts])).slice(0, 6);
+          return {
+            impactStatement: item.statement,
+            options: merged,
+          };
+        });
         const indicatorOptions = impactGroups.flatMap((g) => g.options);
+
+        const tableRows = synth.items
+          .map((item) => `| ${item.statement} | ${item.indicators.join('; ')} |`)
+          .join('\n');
 
         const indicatorsPromptMsg: ChatMessage = {
           id: `msg-impact-indicators-${Date.now()}`,
           sender: 'ai',
-          text: `Great — I've recorded ${impactStatements.length > 1 ? `your **${impactStatements.length} intended impacts**` : 'your intended impact'} for **${activeState}**. Now let's select the measurable **Impact Indicators** for each intended impact (or skip to move directly to stakeholders):`,
+          text:
+            `Here is your drafted **Impact** and suggested **Impact Indicators** for **${activeState}**:\n\n` +
+            `| Impact | Suggested Impact Indicators |\n| --- | --- |\n${tableRows}\n\n` +
+            `Please select the indicators you want to track below (or add your own custom indicators), or click **Skip** to proceed to Stakeholders and revisit indicators later.`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           sources: getDefaultSources(activeState, updatedMat.frameworkType || 'Foundational Literacy'),
           specificOutput: {
@@ -1268,10 +1545,171 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               needsStateGrounding: false,
               detectedState: activeState,
               backendState: 'selecting_impact_indicators',
-              expectedChange: impactStatements.join('\n\n'),
+              expectedChange: synth.combinedStatements,
               lfaMatrix: updatedMat,
             },
             messages: [...prev.messages, indicatorsPromptMsg],
+          };
+        });
+        return;
+      }
+
+      // Handle Alignment / Update with AI / Stakeholder Recommendation requests
+      const isAlignmentOrSuggestionRequest =
+        /^(please\s+)?(review|align|suggest)\b/i.test(text.trim()) &&
+        /(align|recent edits|updated|stakeholder)/i.test(text);
+
+      if (isAlignmentOrSuggestionRequest) {
+        const currentMat = activeConversation.context?.lfaMatrix;
+        const activeState = knownState || 'your state';
+        const challengeText = currentMat?.challengeStatement || activeConversation.context?.challenge || '';
+        const currentPersonas = currentMat?.personas || [];
+        const currentRoles = (
+          currentPersonas.map(p => p.role) ||
+          activeConversation.context?.stakeholders ||
+          []
+        );
+        const currentRolesLower = currentRoles.map((r: string) => r.toLowerCase());
+
+        const mentionsStakeholders = /stakeholder/i.test(text);
+        const wantsImpact = /\bimpact\b/i.test(text);
+        const wantsOutcomes = /\boutcome/i.test(text);
+        const wantsActivities = /\bactivit/i.test(text);
+        const wantsOutputs = /\boutput/i.test(text);
+        const wantsInputs = /\b(input|resource)/i.test(text);
+
+        let updatedMat: LFAMatrix | undefined = currentMat ? { ...currentMat } : undefined;
+        const updatedSections: string[] = [];
+
+        if (updatedMat) {
+          let nextImpactStmt = updatedMat.impact?.statement || activeConversation.context?.expectedChange || '';
+
+          if (wantsImpact) {
+            const synthImpact = synthesizeImpactAndIndicators(
+              nextImpactStmt || challengeText,
+              challengeText,
+              activeState
+            );
+            nextImpactStmt = synthImpact.combinedStatements;
+            updatedMat = {
+              ...updatedMat,
+              impact: {
+                statement: synthImpact.combinedStatements,
+                indicators: synthImpact.combinedIndicators,
+              },
+              goal: synthImpact.items[0]?.statement || updatedMat.goal,
+            };
+            updatedSections.push('Impact & Impact Indicators');
+          }
+
+          const nonBeneficiaryPersonas = (updatedMat.personas || []).filter(
+            p => !isBeneficiaryStakeholder(p.role)
+          );
+
+          if (wantsOutcomes && nonBeneficiaryPersonas.length > 0) {
+            updatedMat = {
+              ...updatedMat,
+              outcomes: nonBeneficiaryPersonas.map((p, idx) => {
+                const ws = synthesizeStakeholderWorkstream(p.role, challengeText, nextImpactStmt, p.responsibilities);
+                return {
+                  id: `outcome-aligned-${Date.now()}-${idx}`,
+                  statement: ws.outcomeStatement,
+                  indicator: ws.outcomeIndicator,
+                  meansOfVerification: ws.meansOfVerification,
+                };
+              }),
+            };
+            updatedSections.push('Outcomes & Outcome Indicators');
+          }
+
+          if (wantsActivities && nonBeneficiaryPersonas.length > 0) {
+            updatedMat = {
+              ...updatedMat,
+              activities: nonBeneficiaryPersonas.map((p, idx) => {
+                const ws = synthesizeStakeholderWorkstream(p.role, challengeText, nextImpactStmt, p.responsibilities);
+                return {
+                  id: `act-aligned-${Date.now()}-${idx}`,
+                  description: ws.activityDescription,
+                  metric: ws.activityMetric,
+                };
+              }),
+            };
+            updatedSections.push('Activities');
+          }
+
+          if (wantsOutputs && nonBeneficiaryPersonas.length > 0) {
+            updatedMat = {
+              ...updatedMat,
+              outputs: nonBeneficiaryPersonas.map((p, idx) => {
+                const ws = synthesizeStakeholderWorkstream(p.role, challengeText, nextImpactStmt, p.responsibilities);
+                return {
+                  id: `out-aligned-${Date.now()}-${idx}`,
+                  statement: ws.outputStatement,
+                  indicator: deriveOutputIndicator(ws.outputStatement, activeState, 'schools'),
+                  meansOfVerification: 'Delivery receipts, school/centre visit logs & programme dashboard records',
+                };
+              }),
+            };
+            updatedSections.push('Outputs');
+          }
+
+          if (wantsInputs) {
+            updatedMat = {
+              ...updatedMat,
+              resources: synthesizeInputsAndResources(challengeText, nextImpactStmt, currentRoles),
+            };
+            updatedSections.push('Inputs & Resources');
+          }
+        }
+
+        const recommended = KNOWN_STAKEHOLDERS.filter(
+          k => !currentRolesLower.some((r: string) => r.includes(k.shortKey) || k.canonicalName.toLowerCase().includes(r))
+        ).slice(0, 3);
+
+        const recLines = recommended.length > 0
+          ? recommended
+              .map(k => `- **${k.canonicalName}**: ${k.responsibilities} *(Adding them can strengthen outcomes like: "${k.outcomeStmt}")*`)
+              .join('\n')
+          : '- Your current stakeholder selection already covers the core school, cluster, and community roles.';
+
+        const updatedSummary = updatedSections.length > 0
+          ? `I've updated **${updatedSections.join(', ')}** on the right panel to align with your latest changes.`
+          : '';
+
+        const stakeholderAdvice = mentionsStakeholders
+          ? `${updatedSummary ? '\n\n' : ''}I won't modify your **Stakeholders** automatically — you stay in control of who is included. Based on your updated framework, adding these stakeholders could strengthen your outcomes:\n\n${recLines}\n\nYou can add any of them directly from the **Stakeholders** section on the right.`
+          : '';
+
+        const aiRecMsg: ChatMessage = {
+          id: `msg-align-advice-${Date.now()}`,
+          sender: 'ai',
+          text: (updatedSummary + stakeholderAdvice) || 'Your framework is up to date with your latest edits.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+
+        const existingVersions: LFAVersion[] = activeConversation.context?.versions || [];
+        const versionBuilt = updatedMat && updatedSections.length > 0
+          ? buildNextVersions(
+              existingVersions,
+              updatedMat,
+              'chat_refinement',
+              `AI aligned ${updatedSections.join(', ')}`
+            )
+          : null;
+
+        setActiveConversation(prev => {
+          if (!prev) return null;
+          return {
+            ...prev,
+            context: {
+              ...prev.context,
+              lfaMatrix: updatedMat || prev.context?.lfaMatrix,
+              expectedChange: updatedMat?.impact?.statement || prev.context?.expectedChange,
+              versions: versionBuilt ? versionBuilt.nextVersions : prev.context?.versions,
+              activeVersionId: versionBuilt ? versionBuilt.activeVersion.id : prev.context?.activeVersionId,
+              pendingReviewSections: {},
+            },
+            messages: [...prev.messages, aiRecMsg],
           };
         });
         return;
@@ -1306,6 +1744,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           versionTitle
         );
 
+        const editedSectionId = detectEditedSectionId(
+          activeConversation.context.lfaMatrix,
+          refinement.updatedMatrix
+        );
+        const { reviewNudge, pendingUpdates } = editedSectionId
+          ? buildDownstreamReviewNudge(editedSectionId, refinement.updatedMatrix, activeConversation.context)
+          : { reviewNudge: null, pendingUpdates: {} as Record<string, PendingReviewItem> };
+
         const aiMsg: ChatMessage = {
           id: `msg-refine-${Date.now()}`,
           sender: 'ai',
@@ -1313,6 +1759,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           quickReplies: refinement.quickReplies,
           lfaMatrix: refinement.updatedMatrix,
+          reviewNudge: reviewNudge || undefined,
           sources: getDefaultSources(
             activeConversation.context?.detectedState || 'State',
             refinement.updatedMatrix.frameworkType || 'Foundational Literacy'
@@ -1321,18 +1768,51 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         setActiveConversation(prev => {
           if (!prev) return null;
+          const prevPending = (prev.context?.pendingReviewSections || {}) as Record<string, PendingReviewItem>;
+          const nextPending: Record<string, PendingReviewItem> = {
+            ...prevPending,
+            ...pendingUpdates,
+          };
+          if (editedSectionId) {
+            delete nextPending[editedSectionId];
+          }
           return {
             ...prev,
             context: {
               ...prev.context,
               lfaMatrix: refinement.updatedMatrix,
+              expectedChange: refinement.updatedMatrix.impact?.statement || prev.context?.expectedChange,
               stakeholders: updatedStakeholderNames,
               versions: nextVersions,
               activeVersionId: newVersion.id,
+              pendingReviewSections: nextPending,
             },
             messages: [...prev.messages, aiMsg],
           };
         });
+
+        // If the user added or changed an Impact Statement (not just an indicator),
+        // prompt them to select Impact Indicators themselves (just for the newly added statement).
+        if (refinement.changeSummary.section === 'impact' && !/impact indicator/i.test(text)) {
+          if (refinement.changeSummary.action === 'add' && refinement.changeSummary.item) {
+            setTimeout(() => {
+              requestImpactIndicators([refinement.changeSummary.item], {
+                resetIndicators: false,
+                appendIndicators: true,
+              });
+            }, 60);
+          } else if (refinement.changeSummary.action === 'modify') {
+            const nextStatements = (refinement.updatedMatrix.impact?.statement || '')
+              .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
+              .map(s => s.trim())
+              .filter(Boolean);
+            if (nextStatements.length > 0) {
+              setTimeout(() => {
+                requestImpactIndicators(nextStatements, { resetIndicators: true });
+              }, 60);
+            }
+          }
+        }
         return;
       }
 
@@ -1420,6 +1900,38 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSending(true);
 
     const activeState = activeConversation.context?.detectedState || detectStateInText(activeConversation.context?.challenge || '') || 'your state';
+    // If the LFA is already complete (e.g. user added a new Impact Statement later and picked indicators),
+    // save the selected indicators and stay in 'complete' rather than re-prompting for stakeholders.
+    if (currentMat && currentMat.outcomes && currentMat.outcomes.length > 0) {
+      const doneMsg: ChatMessage = {
+        id: `msg-impact-ind-done-${Date.now()}`,
+        sender: 'ai',
+        text: selectedIndicators && selectedIndicators.length > 0
+          ? `Updated **${selectedIndicators.length} Impact Indicator${selectedIndicators.length > 1 ? 's' : ''}** on the right panel.`
+          : `Kept your existing Impact Indicators — you can select or update them anytime from the Impact section on the right.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setActiveConversation(prev => {
+        if (!prev) return null;
+        const cleanedMessages = prev.messages.map(m =>
+          m.specificOutput?.type === 'impact_indicators_selection'
+            ? { ...m, specificOutput: undefined }
+            : m
+        );
+        return {
+          ...prev,
+          context: {
+            ...prev.context,
+            backendState: 'complete',
+            appendImpactIndicators: false,
+            lfaMatrix: updatedMat || prev.context?.lfaMatrix,
+          },
+          messages: [...cleanedMessages, doneMsg],
+        };
+      });
+      return;
+    }
+
     const stakeholdersMsg: ChatMessage = {
       id: `msg-stakeholders-${Date.now()}`,
       sender: 'ai',
@@ -1474,13 +1986,23 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const formattedImpacts = impactLines.map((imp: string) => `> *"${imp}"*`).join('\n');
 
     const currentMat = activeConversation.context?.lfaMatrix;
+    const isAppending = Boolean(activeConversation.context?.appendImpactIndicators);
     let updatedMat = currentMat;
     if (currentMat && selectedIndicators && selectedIndicators.length > 0) {
+      const existingList = isAppending
+        ? String(currentMat.impact?.indicators || '')
+            .split('\n')
+            .map(s => s.replace(/^[•\-*]\s*/, '').trim())
+            .filter(Boolean)
+        : [];
+      const mergedIndicators = isAppending
+        ? Array.from(new Set([...existingList, ...selectedIndicators]))
+        : selectedIndicators;
       updatedMat = {
         ...currentMat,
         impact: {
           ...currentMat.impact,
-          indicators: selectedIndicators.join('\n'),
+          indicators: mergedIndicators.join('\n'),
         },
       };
       updateLFAMatrix(updatedMat, `Selected ${selectedIndicators.length} Impact Indicator${selectedIndicators.length > 1 ? 's' : ''}`, false);
@@ -1488,6 +2010,38 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // The "Selected Impact Indicators" user message is added when the card is dismissed
     // (immediately on Done), so it is not duplicated here.
+
+    // If the LFA is already complete (e.g. user added a new Impact Statement later and picked indicators),
+    // save the selected indicators and stay in 'complete' rather than re-prompting for stakeholders.
+    if (currentMat && currentMat.outcomes && currentMat.outcomes.length > 0) {
+      const doneMsg: ChatMessage = {
+        id: `msg-impact-ind-done-${Date.now()}`,
+        sender: 'ai',
+        text: selectedIndicators && selectedIndicators.length > 0
+          ? `Updated **${selectedIndicators.length} Impact Indicator${selectedIndicators.length > 1 ? 's' : ''}** on the right panel.`
+          : `Kept your existing Impact Indicators — you can select or update them anytime from the Impact section on the right.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setActiveConversation(prev => {
+        if (!prev) return null;
+        const cleanedMessages = prev.messages.map(m =>
+          m.specificOutput?.type === 'impact_indicators_selection'
+            ? { ...m, specificOutput: undefined }
+            : m
+        );
+        return {
+          ...prev,
+          context: {
+            ...prev.context,
+            backendState: 'complete',
+            appendImpactIndicators: false,
+            lfaMatrix: updatedMat || prev.context?.lfaMatrix,
+          },
+          messages: [...cleanedMessages, doneMsg],
+        };
+      });
+      return;
+    }
 
     const stakeholdersMsg: ChatMessage = {
       id: `msg-stakeholders-${Date.now()}`,
@@ -1603,7 +2157,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   const requestImpactIndicators = (
     impactStatements?: string[],
-    options?: { resetIndicators?: boolean }
+    options?: { resetIndicators?: boolean; appendIndicators?: boolean }
   ) => {
     if (!activeConversation) return;
     const incomingStatements = (impactStatements || [])
@@ -1650,34 +2204,39 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextStatementKey = statements.join('\n').toLowerCase();
       const statementsChanged = options?.resetIndicators || previousStatementKey !== nextStatementKey;
 
+      const isAppending = Boolean(options?.appendIndicators);
       const previousIndicators = String(mat?.impact?.indicators || '')
         .split('\n')
         .map((s: string) => s.replace(/^[\u2022\-*]\s*/, '').trim())
         .filter(Boolean);
-      const keptIndicators = statementsChanged ? [] : previousIndicators;
+      const keptIndicators = isAppending ? [] : (statementsChanged ? [] : previousIndicators);
 
       const updatedMat = mat
-        ? {
-            ...mat,
-            impact: {
-              ...mat.impact,
-              statement: statements.join('\n\n'),
-              indicators: keptIndicators.join('\n'),
-            },
-          }
+        ? isAppending
+          ? mat
+          : {
+              ...mat,
+              impact: {
+                ...mat.impact,
+                statement: statements.join('\n\n'),
+                indicators: keptIndicators.join('\n'),
+              },
+            }
         : mat;
 
       const promptMsg: ChatMessage = {
         id: `msg-impact-indicators-${Date.now()}`,
         sender: 'ai',
-        text: statementsChanged
+        text: isAppending
+          ? `Please select the measurable **Impact Indicators** for your newly added impact statement below (or add your own custom indicators):`
+          : statementsChanged
           ? `The intended impact for **${activeState}** has been updated, so the previously selected impact indicators no longer apply and have been cleared. Please pick the measurable **Impact Indicators** that fit ${statements.length > 1 ? 'each updated impact statement' : 'the updated impact statement'} below (or skip to continue to stakeholders):`
           : `Here are the **Impact Indicators** for your intended impact${statements.length > 1 ? 's' : ''} in **${activeState}**. Pick the measures you want to track, or skip to continue to stakeholders:`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         sources: getDefaultSources(activeState, updatedMat?.frameworkType || 'Foundational Literacy'),
         specificOutput: {
           type: 'impact_indicators_selection',
-          impactHeader: statementsChanged ? 'Updated Intended Impact' : 'Intended Impact',
+          impactHeader: isAppending ? 'New Impact Statement' : (statementsChanged ? 'Updated Intended Impact' : 'Intended Impact'),
           impactStatements: statements,
           indicatorOptions,
           impactGroups,
@@ -1695,7 +2254,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         context: {
           ...prev.context,
           backendState: 'selecting_impact_indicators',
-          expectedChange: statements.join('\n\n'),
+          appendImpactIndicators: isAppending,
+          expectedChange: isAppending ? prev.context?.expectedChange : statements.join('\n\n'),
           lfaMatrix: updatedMat || prev.context?.lfaMatrix,
         },
         messages: [...cleanedMessages, promptMsg],
@@ -1767,47 +2327,53 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       });
 
-      // Synthesize outcomes, activities, and outputs for each stakeholder if not already present
+      // Synthesize outcomes, activities, and outputs for each non-beneficiary stakeholder
+      // grounded in the Challenge & Impact (per Outcome doc §1.1–1.4 & §2.1)
+      const impactText = currentMat.impact?.statement || activeConversation.context?.expectedChange || '';
       const existingOutcomes = [...(currentMat.outcomes || [])];
       const existingActivities = [...(currentMat.activities || [])];
       const existingOutputs = [...(currentMat.outputs || [])];
 
       stakeholders.forEach((role, idx) => {
+        if (isBeneficiaryStakeholder(role)) return;
+
         const def = findStakeholderDef(role);
+        const customMeta = customDetails?.[role];
+        const ws = synthesizeStakeholderWorkstream(role, challengeText, impactText, customMeta?.description);
+
         const hasOut = existingOutcomes.some(o => o.statement?.toLowerCase().includes(role.toLowerCase()) || (def && o.statement?.toLowerCase().includes(def.shortKey)));
         if (!hasOut) {
-          const outcomeStmt = def?.outcomeStmt || `${role} execute structured delivery routines and maintain pedagogical fidelity.`;
-          const indA = def?.indicatorA || `% of ${role} completing scheduled review and coaching routines with fidelity`;
           existingOutcomes.push({
             id: `outcome-${idx + 1}-${role.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-            statement: outcomeStmt,
-            indicator: indA,
-            meansOfVerification: 'District monitoring portal registers & supervisory spot-check records.'
+            statement: ws.outcomeStatement,
+            indicator: ws.outcomeIndicator,
+            meansOfVerification: ws.meansOfVerification,
           });
         }
 
         const hasAct = existingActivities.some(a => a.description?.toLowerCase().includes(role.toLowerCase()) || (def && a.description?.toLowerCase().includes(def.shortKey)));
         if (!hasAct) {
-          const actDesc = def?.activityDesc || `Institutional capacity building, orientation, and coaching review routines for ${role}.`;
-          const metric = def?.activityMetric || 'Operationalized across all targeted schools';
           existingActivities.push({
             id: `act-${idx + 1}-${role.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-            description: actDesc,
-            metric
+            description: ws.activityDescription,
+            metric: ws.activityMetric,
           });
         }
 
         const hasOp = existingOutputs.some(o => o.statement?.toLowerCase().includes(role.toLowerCase()) || (def && o.statement?.toLowerCase().includes(def.shortKey)));
         if (!hasOp) {
-          const opStmt = def?.outputStmt || `Monitoring logs, session attendance records, and review registers for ${role} published.`;
           existingOutputs.push({
             id: `out-${idx + 1}-${role.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-            statement: opStmt,
-            indicator: deriveOutputIndicator(opStmt, activeState, 'schools'),
-            meansOfVerification: 'Delivery receipts, school visit logs & programme dashboard records'
+            statement: ws.outputStatement,
+            indicator: deriveOutputIndicator(ws.outputStatement, activeState, 'schools'),
+            meansOfVerification: 'Delivery receipts, school/centre visit logs & programme dashboard records'
           });
         }
       });
+
+      const existingResources = (currentMat.resources && currentMat.resources.length > 0)
+        ? currentMat.resources
+        : synthesizeInputsAndResources(challengeText, impactText, stakeholders);
 
       updatedMat = {
         ...currentMat,
@@ -1820,6 +2386,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? op
             : { ...op, indicator: deriveOutputIndicator(op, activeState, 'schools') }
         ),
+        resources: existingResources,
       };
       updateLFAMatrix(updatedMat, `Configured ${stakeholders.length} Stakeholder Workstreams & Aligned Outcomes`);
     }
@@ -2035,21 +2602,36 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
+    const editedSectionId = !isRestore && !isFirstVersion ? detectEditedSectionId(prevMatrix, updatedMatrix) : null;
+    const { reviewNudge, pendingUpdates } = editedSectionId
+      ? buildDownstreamReviewNudge(editedSectionId, updatedMatrix, activeConversation.context)
+      : { reviewNudge: null, pendingUpdates: {} as Record<string, PendingReviewItem> };
+
     setActiveConversation(prev => {
       if (!prev) return null;
       const updatedStakeholderNames = updatedMatrix.personas?.map(p => p.role) || prev.context?.stakeholders;
-      
-      const shouldNotify = notifyInChat && !isFirstVersion && Boolean(computedNote);
+      const prevPending = (prev.context?.pendingReviewSections || {}) as Record<string, PendingReviewItem>;
+      const nextPending: Record<string, PendingReviewItem> = {
+        ...prevPending,
+        ...pendingUpdates,
+      };
+      if (editedSectionId) {
+        delete nextPending[editedSectionId];
+      }
+
+      const effectiveNote = computedNote || (reviewNudge ? `Updated **${reviewNudge.sourceSectionLabel}**.` : undefined);
+      const shouldNotify = notifyInChat && (Boolean(effectiveNote) && (!isFirstVersion || Boolean(reviewNudge)));
       const newMessages = shouldNotify
         ? [
             ...prev.messages,
             {
               id: `msg-sync-${Date.now()}`,
               sender: 'ai' as const,
-              text: computedNote || 'Updated the programme framework from the preview panel.',
+              text: effectiveNote || 'Updated the programme framework from the preview panel.',
               timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
               quickReplies: computedQuickReplies,
               lfaMatrix: updatedMatrix,
+              reviewNudge: reviewNudge || undefined,
             }
           ]
         : prev.messages;
@@ -2058,10 +2640,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...prev,
         context: {
           ...prev.context,
+          challenge: updatedMatrix.challengeStatement || prev.context?.challenge,
           lfaMatrix: updatedMatrix,
           stakeholders: updatedStakeholderNames,
           versions: nextVersions,
           activeVersionId: newVersion.id,
+          pendingReviewSections: nextPending,
         },
         messages: newMessages,
       };
@@ -2166,6 +2750,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setHighlightedRowId,
         selectedCitationNum,
         setSelectedCitationNum,
+        pendingReviewSections: (activeConversation?.context?.pendingReviewSections || {}) as Record<string, PendingReviewItem>,
+        clearPendingReview,
+        clearAllPendingReviews,
+        focusedSectionRequest,
+        requestFocusSection,
         resetAllExamples,
         notifyFrameworkReady: (stateName?: string) => {
           const targetState = stateName || activeConversation?.context?.detectedState || 'your state';

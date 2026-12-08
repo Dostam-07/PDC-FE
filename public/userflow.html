@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Programme Design Companion - User Flow</title>
+  <script src="/mermaid.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      padding: 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .header-card {
+      max-width: 1400px;
+      width: 100%;
+      background: white;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 24px 32px;
+      margin-bottom: 30px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .title-group h1 {
+      font-size: 24px;
+      font-weight: 700;
+      color: #1e1b4b;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .title-group p {
+      font-size: 14px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .badge {
+      background: #f5f3ff;
+      color: #7c3aed;
+      border: 1px solid #ddd6fe;
+      padding: 6px 14px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.025em;
+      text-transform: uppercase;
+    }
+    #diagram-container {
+      background: white;
+      border: 1px solid #e2e8f0;
+      border-radius: 20px;
+      padding: 40px;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+      max-width: 1500px;
+      width: 100%;
+      overflow: visible;
+    }
+    .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+    .mermaid svg {
+      max-width: 100% !important;
+      height: auto !important;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header-card">
+    <div class="title-group">
+      <h1>
+        <span style="display:inline-block; width:12px; height:12px; background:#7c3aed; border-radius:3px;"></span>
+        Programme Design Companion (PDC) — End-to-End User Flow
+      </h1>
+      <p>Complete product user journey from onboarding and grounded state formulation to LFA matrix generation, 5-minute versioning, and Excel export.</p>
+    </div>
+    <div class="badge">Master User Flow v1.0</div>
+  </div>
+
+  <div id="diagram-container">
+    <pre class="mermaid">
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'primaryColor': '#ffffff',
+    'primaryTextColor': '#0f172a',
+    'primaryBorderColor': '#7c3aed',
+    'lineColor': '#64748b',
+    'secondaryColor': '#f1f5f9',
+    'tertiaryColor': '#faf5ff',
+    'fontFamily': 'Inter, system-ui, sans-serif',
+    'fontSize': '13px'
+  }
+}}%%
+flowchart TD
+    %% 1. ENTRY & ONBOARDING
+    subgraph S1 ["1. Entry & Onboarding"]
+        Start(["User Opens PDC Application"]) --> CheckOnboard{"Is User Onboarded?"}
+        CheckOnboard -- No --> Onboard["4-Step Conversational Onboarding: Name, Role, Focus Area, Language via Text / Voice"]
+        Onboard --> WelcomeView
+        CheckOnboard -- Yes --> WelcomeView["2-Panel Home View: Left Sidebar + Centered Pill Input + 4 Quick Suggestions"]
+        WelcomeView --> EntryPath{"How User Starts"}
+        EntryPath -- "Click Admin / Profile / Ctrl+K" --> UtilityNav["Open Admin Dashboard, Profile Context Drawer, or Command Palette"]
+        EntryPath -- "Select Existing Design in Sidebar" --> LoadExisting["Load Saved Chat, LFA Matrix, and Version History"]
+        EntryPath -- "Upload Concept Note: .docx, .pdf, .csv, .txt" --> ParseDoc["Analyze Document and Extract Context"]
+        EntryPath -- "Type Challenge or Click 1 of 4 Quick Suggestions" --> Switch3Panel
+        ParseDoc --> Switch3Panel
+        LoadExisting --> Switch3Panel
+    end
+
+    Switch3Panel["Transition to 3-Panel Workspace: Sidebar + Chat + Right Logical Framework Panel"] --> DetectState
+
+    %% 2. CHALLENGE & STATE GROUNDING
+    subgraph S2 ["2. Challenge Formulation & State Grounding"]
+        DetectState{"Target State Detected in Challenge?"}
+        DetectState -- Yes --> GroundChallenge["Ground Challenge to State, Auto-Name Chat, Initialize v1.0"]
+        DetectState -- No --> StateGate["Prompt in Chat with 7 State Pills Once + Show Yellow Banner in Right Panel Section 1"]
+        StateGate --> StateInput{"How User Provides State"}
+        StateInput -- "Click State Pill or Type State in Chat" --> ClearStateUI
+        StateInput -- "Click + State Button in Yellow Banner" --> ClearStateUI
+        StateInput -- "Click + Others in Yellow Banner" --> OthersPopup["Open Inline Pop-up: Custom Input + 16 Regions"] --> ClearStateUI
+        ClearStateUI["Dismiss State Pills in Chat and Remove Yellow Banner"] --> GroundChallenge
+    end
+
+    GroundChallenge --> AskImpact
+
+    %% 3. INTENDED IMPACT & INDICATORS
+    subgraph S3 ["3. Intended Impact & Indicator Selection"]
+        AskImpact["AI Asks for Intended Impact"] --> SubmitImpact["User Enters One or Multiple Impact Statements"]
+        SubmitImpact --> UpdateSec2["Split Distinct Statements and Populate Section 2 Impact Statement in v1.0"]
+        UpdateSec2 --> IndCard["Chat Shows Intended Impact and Indicators Card"]
+        IndCard --> MultiImp{"Multiple Statements?"}
+        MultiImp -- Yes --> StepImp["Navigate Intended Impact 1 of N via Prev / Next"] --> ChooseInd
+        MultiImp -- No --> ChooseInd["Check Tailored Impact Indicators per Statement"]
+        ChooseInd --> IndCTA{"Card Action"}
+        IndCTA -- "Click Done" --> SaveIndicators["Save Indicators to Section 2"] --> StkDock
+        IndCTA -- "Click Skip" --> StkDock
+    end
+
+    %% 4. STAKEHOLDERS & SYNTHESIS
+    subgraph S4 ["4. Stakeholder Selection & Full LFA Synthesis"]
+        StkDock["Show StakeholderBottomDock Above Input Bar"] --> StkChoice{"Selection Mode"}
+        StkChoice -- "Pick Suggested Chips" --> UpdateCount["Update Selected Count: N people"]
+        StkChoice -- "Click + add someone else" --> TierDir["Expand 5-Tier Directory: School, Cluster, Block, District, State + Custom Input"]
+        TierDir --> CustomStk{"Custom Role Typed?"}
+        CustomStk -- "Known Role" --> UpdateCount
+        CustomStk -- "Unfamiliar Custom Role" --> RoleModal["Centered Pop-up: Describe Role + Toggle State-Specific"] --> UpdateCount
+        TierDir -- "Pick Tiered Chips" --> UpdateCount
+        UpdateCount --> BuildLFA["Click Build the Framework"]
+        BuildLFA --> Synth["Show GeneratingProgressCard: Synthesize Personas, Outcomes, Activities, Outputs, Your LFA"]
+        Synth --> Ready["LFA Complete: Confetti, Source Citations Drawer Ready, v1.0 Locked"]
+    end
+
+    Ready --> PostAction
+
+    %% 5. BIDIRECTIONAL REFINEMENT, VERSIONING & EXPORT
+    subgraph S5 ["5. Live Refinements, Versioning & Export"]
+        PostAction{"User Post-Generation Action"}
+
+        %% Editing paths
+        PostAction -- "Chat Refinement: Add, Remove, or Modify" --> CheckNewStk
+        PostAction -- "Right Panel Inline EditableBlock Edit" --> SyncLFA
+        PostAction -- "Right Panel + Add Stakeholder, Outcome, or Activity Modal" --> CheckNewStk
+
+        CheckNewStk{"New Stakeholder Added?"}
+        CheckNewStk -- Yes --> AutoDefaults["Auto-Add Default Outcome, Activity, Output + Prompt Want to Add Anything Else in Chat"] --> SyncLFA
+        CheckNewStk -- No --> SyncLFA
+
+        SyncLFA["Update Sections 1-6 and Sync Section 7 Your LFA 7-Column Table"] --> VerWindow{"Edited Within 5 Min of Last Post-v1.0 Version?"}
+        VerWindow -- "Yes and Not v1.0 or Restore" --> MergeVer["Merge into Active Version e.g. v1.1"] --> PostAction
+        VerWindow -- "No or First Edit After v1.0" --> NewVer["Create Next Version e.g. v1.1, v1.2"] --> PostAction
+
+        %% Versioning & Restore paths
+        PostAction -- "Open Version Dropdown or Step Older/Newer" --> PreviewVer["Preview Snapshot and Structural +Added / -Removed Diffs"]
+        PreviewVer --> PreviewDec{"Preview Action"}
+        PreviewDec -- "Click Restore Version or Block" --> RestoredVer["Create New Restored Version as Active Draft"] --> PostAction
+        PreviewDec -- "Return to Latest" --> PostAction
+
+        %% Header & Utilities
+        PostAction -- "Click Completeness % in Header" --> Checklist["Inspect 7-Section Completeness Checklist"] --> PostAction
+        PostAction -- "Click Citation Pill or Feedback or TTS" --> CiteDrawer["View Grounded Sources Drawer or Submit Feedback Modal"] --> PostAction
+        PostAction -- "Click Download .xlsx" --> ExportModal["Open ExportModal and Download 2-Sheet Excel Workbook: Logical Framework + Stakeholders"] --> Done(["Deliverable Exported"])
+    end
+    </pre>
+  </div>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      securityLevel: 'loose',
+      flowchart: {
+        useMaxWidth: false,
+        htmlLabels: true,
+        curve: 'basis'
+      }
+    });
+  </script>
+</body>
+</html>

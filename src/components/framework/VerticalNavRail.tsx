@@ -4,6 +4,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { LFAMatrix } from '../../types/lfa';
+import { PendingReviewItem } from '../../types/chat';
 import { useAuth } from '../../context/AuthContext';
 import { getLocalizedText } from '../../utils/i18n';
 
@@ -55,6 +56,12 @@ export const DEFAULT_SECTION_ITEMS: SectionMeta[] = [
     description: 'Direct deliverables & diagnostic kits',
   },
   {
+    id: 'section-inputs',
+    label: 'Inputs',
+    roomName: 'Inputs & Resources',
+    description: 'Required toolkits, materials & budgets',
+  },
+  {
     id: 'section-your-lfa',
     label: 'Your LFA',
     roomName: 'Your LFA',
@@ -69,6 +76,7 @@ interface VerticalNavRailProps {
   conversationContext?: Record<string, any>;
   sectionsOrder?: string[];
   onReorderSections?: (newOrder: string[]) => void;
+  pendingReviewSections?: Record<string, PendingReviewItem>;
   className?: string;
 }
 
@@ -79,6 +87,7 @@ export const VerticalNavRail: React.FC<VerticalNavRailProps> = ({
   conversationContext,
   sectionsOrder: externalOrder,
   onReorderSections,
+  pendingReviewSections = {},
   className = "",
 }) => {
   const { user } = useAuth();
@@ -98,6 +107,8 @@ export const VerticalNavRail: React.FC<VerticalNavRailProps> = ({
         return getLocalizedText('section.activities', currentLang);
       case 'section-outputs':
         return getLocalizedText('section.outputs', currentLang);
+      case 'section-inputs':
+        return 'Inputs & Resources';
       case 'section-your-lfa':
         return getLocalizedText('section.yourLfa', currentLang);
       default:
@@ -126,13 +137,14 @@ export const VerticalNavRail: React.FC<VerticalNavRailProps> = ({
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
-  // Status mapping for the 7 sections
+  // Status mapping for the 8 sections
   const hasChallenges = !!(matrix?.challengeStatement || conversationContext?.challenge);
   const hasImpact = !!(matrix?.impact?.statement || conversationContext?.expectedChange);
   const hasStakeholders = !!(matrix?.personas && matrix.personas.length > 0);
   const hasOutcomes = !!(matrix?.outcomes && matrix.outcomes.length > 0);
   const hasActivities = !!(matrix?.activities && matrix.activities.length > 0);
-  const hasOutputs = !!(matrix?.outputs && matrix.outputs.length > 0) || !!(matrix?.resources && matrix.resources.length > 0);
+  const hasOutputs = !!(matrix?.outputs && matrix.outputs.length > 0);
+  const hasInputs = !!(matrix?.resources && matrix.resources.length > 0);
   const hasYourLfa = !!(matrix?.title && (hasImpact || hasOutcomes));
 
   const sectionsStatus: Record<string, boolean> = {
@@ -142,6 +154,7 @@ export const VerticalNavRail: React.FC<VerticalNavRailProps> = ({
     'section-outcomes': hasOutcomes,
     'section-activities': hasActivities,
     'section-outputs': hasOutputs,
+    'section-inputs': hasInputs,
     'section-your-lfa': hasYourLfa,
   };
 
@@ -287,7 +300,15 @@ export const VerticalNavRail: React.FC<VerticalNavRailProps> = ({
               }`}
               title={`Click to jump to ${item.roomName}. Drag to reorder.`}
             >
-              <span className="truncate">{getSectionLocalizedName(item.id, item.roomName)}</span>
+              <span className="truncate flex items-center gap-1.5">
+                <span className="truncate">{getSectionLocalizedName(item.id, item.roomName)}</span>
+                {pendingReviewSections[item.id] && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0 animate-pulse"
+                    title={pendingReviewSections[item.id].reason}
+                  />
+                )}
+              </span>
 
               <GripVertical className="w-3.5 h-3.5 text-gray-300 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1.5 cursor-grab" />
             </div>

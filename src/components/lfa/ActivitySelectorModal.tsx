@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { LFAMatrix, LFAActivity } from '../../types/lfa';
 import { useChat } from '../../context/ChatContext';
+import { doesStakeholderMatch, isBeneficiaryStakeholder, synthesizeStakeholderWorkstream } from '../../utils/outcomeSynthesis';
 
 interface ActivitySelectorModalProps {
   matrix: LFAMatrix;
@@ -222,8 +223,42 @@ export const ActivitySelectorModal: React.FC<ActivitySelectorModalProps> = ({
     onClose();
   };
 
-  // Filter library activities
-  const filteredLibrary = RECOMMENDED_ACTIVITIES_LIBRARY.filter(item => {
+  // Filter library activities strictly to currently selected stakeholders + synthesize tailored options
+  const selectedRoles = (matrix.personas || []).map(p => p.role);
+  const tailoredForSelected: CandidateActivity[] = (matrix.personas || [])
+    .filter(p => !isBeneficiaryStakeholder(p.role))
+    .map((p, idx) => {
+      const ws = synthesizeStakeholderWorkstream(
+        p.role,
+        matrix.challengeStatement || '',
+        matrix.impact?.statement || '',
+        p.responsibilities
+      );
+      return {
+        id: `synth-act-${idx}-${p.role.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        actor: p.role,
+        category: /parent|smc|pta|community|panchayat/i.test(p.role)
+          ? 'Community & Parents'
+          : /leader|head|principal|hm|ht/i.test(p.role)
+          ? 'School Leadership'
+          : /diet|scert|deo|bsa/i.test(p.role)
+          ? 'District Oversight'
+          : /crp|arp|brp|beo|meo|supervisor|cdpo/i.test(p.role)
+          ? 'Cluster & Block Mentoring'
+          : 'Pedagogy & Training',
+        description: ws.activityDescription,
+        metric: ws.activityMetric,
+      };
+    });
+
+  const matchingLibrary = RECOMMENDED_ACTIVITIES_LIBRARY.filter(item =>
+    doesStakeholderMatch(selectedRoles, item.actor) &&
+    !tailoredForSelected.some(t => t.description.toLowerCase() === item.description.toLowerCase())
+  );
+
+  const availableActivities = [...tailoredForSelected, ...matchingLibrary];
+
+  const filteredLibrary = availableActivities.filter(item => {
     const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
     const matchesSearch = 
       item.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -280,25 +315,25 @@ export const ActivitySelectorModal: React.FC<ActivitySelectorModalProps> = ({
         </div>
 
         {/* Tab Navigation */}
-        <div className="px-5 pt-3 pb-2 border-b border-gray-100 flex items-center justify-between gap-4 shrink-0 bg-white">
-          <div className="flex items-center gap-1.5">
+        <div className="px-5 pt-3 pb-2 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5 shrink-0 bg-white">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               onClick={() => setActiveTab('library')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'library'
                   ? 'bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+              <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               <span>Recommended Library</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('current')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'current'
                   ? 'bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
@@ -313,13 +348,13 @@ export const ActivitySelectorModal: React.FC<ActivitySelectorModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('custom')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeTab === 'custom'
                   ? 'bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs'
                   : 'text-gray-600 hover:bg-gray-50 border border-transparent'
               }`}
             >
-              <Plus className="w-3.5 h-3.5 text-amber-600" />
+              <Plus className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               <span>Add Custom Routine</span>
             </button>
           </div>
@@ -328,10 +363,10 @@ export const ActivitySelectorModal: React.FC<ActivitySelectorModalProps> = ({
           {activeTab === 'library' && (
             <input
               type="text"
-              placeholder="Search routines (e.g. Training, Timetable, DIET)..."
+              placeholder="Search routines (e.g. Training, Timetable)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg w-56 focus:outline-none focus:ring-1 focus:ring-amber-500 bg-gray-50/50"
+              className="text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg w-full sm:w-44 focus:outline-none focus:ring-1 focus:ring-amber-500 bg-gray-50/50"
             />
           )}
         </div>

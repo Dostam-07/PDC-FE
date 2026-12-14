@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { Paperclip, ArrowUp, ArrowRight, Mic, AlertCircle, X, Check, Plus, Loader2, Send, Sparkles, SkipForward, ChevronRight } from 'lucide-react';
+import { Paperclip, ArrowUp, ArrowRight, Mic, AlertCircle, X, Check, Loader2, Send, Sparkles, SkipForward, ChevronRight } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 import { useAuth } from '../../context/AuthContext';
 import { SUPPORTED_LANGUAGES, SupportedLanguage, getLocalizedText } from '../../utils/i18n';
@@ -387,23 +387,19 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
     };
   }, [activeQuickReplyMsg, customQuickReplies]);
 
-  const handleAddCustomQuickReply = () => {
-    const trimmed = inputText.trim();
-    if (!trimmed || sending) return;
-    const existing = quickReplyState?.optionReplies.find(
-      (r) => r.toLowerCase().trim() === trimmed.toLowerCase()
-    );
-    const valueToSelect = existing || trimmed;
-    if (!existing) {
-      setCustomQuickReplies((prev) => [...prev, trimmed]);
-    }
-    setSelectedQuickReplies((prev) =>
-      prev.includes(valueToSelect) ? prev : [...prev, valueToSelect]
-    );
+  const handleSendMulti = () => {
+    const draft = inputText.trim();
+    if (!draft || sending) return;
+    const merged = selectedQuickReplies.some(
+      (r) => r.toLowerCase().trim() === draft.toLowerCase()
+    )
+      ? [...selectedQuickReplies]
+      : [...selectedQuickReplies, draft];
+    setSelectedQuickReplies([]);
+    setCustomQuickReplies([]);
     setInputText('');
-    if (textareaRef.current) {
-      textareaRef.current.style.height = '24px';
-    }
+    if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    sendMessage(merged.join('; '));
   };
 
   const handleSend = () => {
@@ -411,8 +407,10 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
       finishRecording();
       return;
     }
+    // Free text first: what the user typed is sent as the answer, merged with
+    // any chips they already picked (instead of only adding it as an option).
     if (quickReplyState?.isMultiMode) {
-      handleAddCustomQuickReply();
+      handleSendMulti();
       return;
     }
     if (!inputText.trim() || sending) return;
@@ -434,7 +432,7 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
   const inputPlaceholder = isWelcome && currentLang === 'English'
     ? 'Describe your task or ask a question, and Program Design Companion will guide you through it...'
     : quickReplyState?.isMultiMode && currentLang === 'English'
-      ? 'Add your own option (you can add multiple)...'
+      ? 'Type your own answer, or pick a chip above...'
       : isClaudeDockActive && currentLang === 'English'
         ? 'Or type your own answer...'
         : getLocalizedText('input.placeholder', currentLang);
@@ -586,13 +584,17 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
           ) : quickReplyState?.isMultiMode ? (
             <button
               type="button"
-              onClick={handleAddCustomQuickReply}
+              onClick={handleSendMulti}
               disabled={!inputText.trim() || sending}
-              className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11.5px] font-semibold flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors shrink-0"
-              title="Add custom option to selection (Enter)"
+              className={`px-3 py-1.5 rounded-xl text-[11.5px] font-semibold flex items-center gap-1 shrink-0 transition-colors ${
+                inputText.trim() && !sending
+                  ? 'bg-purple-600 hover:bg-purple-700 text-white cursor-pointer active:scale-95'
+                  : 'bg-purple-50 text-purple-400 border border-purple-200 cursor-not-allowed'
+              }`}
+              title={sending ? 'Generating response...' : 'Send your answer (Enter)'}
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add</span>
+              <ArrowUp className="w-3.5 h-3.5" />
+              <span>Send</span>
             </button>
           ) : (
             <button

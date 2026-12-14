@@ -31,8 +31,24 @@ export function selectImpactProbes(
   challengeText: string,
   stateName: string
 ): ImpactProbeResult | null {
-  const lower = userText.trim().toLowerCase();
+  const clean = userText.trim();
+  const lower = clean.toLowerCase();
   const challengeLower = (challengeText || '').toLowerCase();
+  const wordCount = clean ? clean.split(/\s+/).length : 0;
+
+  // Explicit skip -> draft immediately without probing
+  if (!clean || /^(skip|draft now|skip and draft now)/i.test(lower)) {
+    return null;
+  }
+
+  // Long well-articulated statements (>= 10 words, already student/competency grounded) do not need probing
+  const isWellArticulated =
+    wordCount >= 10 &&
+    /\b(student|students|child|children|learner|learners|youth|institutions)\b/i.test(lower) &&
+    !/\b(not sure|unsure|help me|better learning|learn better|quality education)\b/i.test(lower);
+  if (isWellArticulated) {
+    return null;
+  }
 
   // 1. User is unsure
   if (/\b(not sure|unsure|don't know|dont know|help me|suggest|no idea)\b/i.test(lower)) {
@@ -106,6 +122,61 @@ export function selectImpactProbes(
       quickReplies: [
         'Improved student learning and classroom experiences',
         'Keep impact at the institutional/systemic level',
+        'Skip and draft now',
+      ],
+    };
+  }
+
+  // 5. Short or generic/vague statement (e.g. "improve reading", "better outcomes", "student growth")
+  if (wordCount <= 8) {
+    if (/\b(read|literacy|fln|fluency|comprehension|phonics|language|writing)\b/i.test(lower)) {
+      return {
+        questions: [
+          `To sharpen your intended **Impact Statement** in **${stateName}**: what specific literacy shift should students demonstrate over 1–3 years (e.g., decoding & oral fluency, comprehension, or transitioning out of non-reader status), and for which grade levels?`,
+        ],
+        quickReplies: [
+          'Students develop grade-appropriate reading fluency & comprehension (Grades 2–3)',
+          'Non-readers transition to reading simple connected texts independently',
+          'Students build lasting reading confidence & classroom engagement',
+          'Skip and draft now',
+        ],
+      };
+    }
+
+    if (/\b(math|numeracy|arithmetic|number|stem|science)\b/i.test(lower)) {
+      return {
+        questions: [
+          `To sharpen your intended **Impact Statement** in **${stateName}**: what core numeracy competency should students apply confidently (e.g., foundational operations, number sense, or real-world problem solving), and across which grades?`,
+        ],
+        quickReplies: [
+          'Students master foundational numeracy & number sense benchmarks',
+          'Students apply mathematical reasoning to everyday problems',
+          'Skip and draft now',
+        ],
+      };
+    }
+
+    if (/\b(attendance|dropout|retention|migration|enrol|schooling)\b/i.test(lower)) {
+      return {
+        questions: [
+          `To make this retention/continuity impact concrete in **${stateName}**: which student group is most at risk and what longer-term educational transition or continuity milestone should improve?`,
+        ],
+        quickReplies: [
+          'Migrant and at-risk students maintain regular attendance across terms',
+          'Students transition smoothly from primary to upper-primary grades',
+          'Skip and draft now',
+        ],
+      };
+    }
+
+    return {
+      questions: [
+        `Could you elaborate slightly on what long-term change (1–3 years) you want students in **${stateName}** to experience — for example, which specific competencies, behaviours, or student outcomes matter most?`,
+      ],
+      quickReplies: [
+        'Foundational literacy & numeracy competencies',
+        'Regular attendance & educational continuity',
+        'Classroom engagement, agency & well-being',
         'Skip and draft now',
       ],
     };
@@ -307,4 +378,63 @@ export function generateImpactIndicatorOptions(
   }
 
   return options.slice(0, 6);
+}
+
+/**
+ * Generates 4–5 tailored, non-hallucinated Intended Impact Statement options
+ * grounded in the Challenge Statement and geography so users can pick one or more
+ * or add their own custom statements.
+ */
+export function generateSuggestedImpactStatements(
+  challengeStatement: string = '',
+  stateName: string = 'the target state'
+): string[] {
+  const synth = synthesizeImpactAndIndicators('', challengeStatement, stateName);
+  const stateLabel = stateName && stateName !== 'your state' ? stateName : 'the programme geography';
+  const lower = (challengeStatement || '').toLowerCase();
+
+  const suggestions: string[] = synth.items.map((item) => item.statement);
+
+  if (/\b(read|literacy|fln|fluency|comprehension|phonics|decoding|language)\b/i.test(lower)) {
+    suggestions.push(
+      `Previously struggling early-grade learners in ${stateLabel} transition out of non-reader status and read grade-appropriate texts with comprehension.`,
+      `Primary students in ${stateLabel} build sustained confidence and active engagement in daily reading and classroom literacy tasks.`
+    );
+  }
+
+  if (/\b(math|numeracy|arithmetic|number|stem)\b/i.test(lower)) {
+    suggestions.push(
+      `Students in ${stateLabel} apply core foundational numeracy concepts with accuracy in everyday classroom problem-solving.`
+    );
+  }
+
+  if (/\b(retention|dropout|attendance|migration|absent|transition)\b/i.test(lower)) {
+    suggestions.push(
+      `At-risk students in ${stateLabel} maintain regular attendance and successfully transition to the next educational stage without learning loss.`
+    );
+  }
+
+  const fallbacks = [
+    `Students in ${stateLabel} achieve measurable, equitable gains in foundational learning competencies and classroom participation.`,
+    `Vulnerable and first-generation learners in ${stateLabel} experience inclusive, supportive classrooms that bridge foundational learning gaps.`,
+    `Public schools in ${stateLabel} sustain structured teaching-learning practices that translate into consistent student learning growth.`,
+  ];
+
+  for (const stmt of fallbacks) {
+    if (suggestions.length >= 4) break;
+    suggestions.push(stmt);
+  }
+
+  // Deduplicate cleanly while preserving insertion order
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const s of suggestions) {
+    const clean = s.trim();
+    const key = clean.toLowerCase();
+    if (clean && !seen.has(key)) {
+      seen.add(key);
+      unique.push(clean);
+    }
+  }
+  return unique.slice(0, 5);
 }

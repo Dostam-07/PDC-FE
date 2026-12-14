@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Sparkles, FileText, CheckCircle2, ArrowRight, Check } from 'lucide-react';
+import React from 'react';
+import { Sparkles, FileText, CheckCircle2, ArrowRight, Download, Pencil } from 'lucide-react';
 import { ChatMessage } from '../../types/chat';
 import { ResponseActionBar } from './ResponseActionBar';
 import { ProactiveImprovementCard } from '../lfa/ProactiveImprovementCard';
@@ -24,33 +24,12 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   onToast,
 }) => {
   const { activeConversation, setActiveSources, setHighlightedRowId, sendMessage, requestFocusSection } = useChat();
-  const [selectedQuickReplies, setSelectedQuickReplies] = useState<string[]>([]);
   const isUser = message.sender === 'user';
 
-  // Check if state has already been provided / selected
-  const detectedState = activeConversation?.context?.detectedState;
-  const isStateGiven = Boolean(
-    detectedState &&
-    detectedState !== 'State' &&
-    detectedState !== 'your state' &&
-    detectedState.trim().length > 0
-  );
-
   const messages = activeConversation?.messages || [];
-  const msgIndex = messages.findIndex(m => m.id === message.id);
   const firstLfaMsgId = messages.find(m => Boolean(m.lfaMatrix))?.id;
   const showLfaSyncBanner = Boolean(message.lfaMatrix && message.id === firstLfaMsgId);
-  const hasSubsequentUserMessage = msgIndex !== -1 && messages.slice(msgIndex + 1).some(m => m.sender === 'user');
-
-  const isStateProbe = Boolean(
-    message.i18nKey === 'probe.state' ||
-    message.id.startsWith('msg-state-probe') ||
-    message.text?.toLowerCase().includes('select a state') ||
-    message.quickReplies?.some(r => r.includes('Pan-India') || r.includes('Punjab') || r.includes('Bihar'))
-  );
-
-  // Once the State is given, or if this message has already received a user reply, hide the CTA pills
-  const shouldHideQuickReplies = (isStateProbe && (isStateGiven || hasSubsequentUserMessage)) || hasSubsequentUserMessage;
+  const showLfaReadyActions = showLfaSyncBanner || message.id.startsWith('msg-ready-');
 
   // 1. User Message: Soft neutral capsule
   if (isUser) {
@@ -118,34 +97,61 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           </div>
         )}
 
-        {/* Synced with Logical Framework Notification Pill (shown once; clicking highlights canvas) */}
-        {showLfaSyncBanner && (
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              requestFocusSection('section-your-lfa');
-              setHighlightedRowId?.('all-updated');
-              setTimeout(() => setHighlightedRowId?.(null), 3200);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                requestFocusSection('section-your-lfa');
-                setHighlightedRowId?.('all-updated');
-                setTimeout(() => setHighlightedRowId?.(null), 3200);
-              }
-            }}
-            className="my-3 p-3 bg-purple-50/70 hover:bg-purple-100/80 border border-purple-200/90 rounded-xl text-xs flex items-center justify-between gap-3 shadow-2xs max-w-xl transition-all cursor-pointer group"
-          >
-            <div className="flex items-center gap-2.5 text-purple-950 font-medium">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Logical Framework synthesized & synced with canvas</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-[11px] text-purple-700 font-semibold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
-                Highlight in Canvas <ArrowRight className="w-3.5 h-3.5" />
-              </span>
+        {/* Synced with LFA Framework Banner + Download LFA / Edit LFA CTAs */}
+        {showLfaReadyActions && (
+          <div className="my-3 space-y-2.5 max-w-xl">
+            {showLfaSyncBanner && (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  requestFocusSection('section-your-lfa');
+                  setHighlightedRowId?.('all-updated');
+                  setTimeout(() => setHighlightedRowId?.(null), 3200);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    requestFocusSection('section-your-lfa');
+                    setHighlightedRowId?.('all-updated');
+                    setTimeout(() => setHighlightedRowId?.(null), 3200);
+                  }
+                }}
+                className="p-3 bg-purple-50/70 hover:bg-purple-100/80 border border-purple-200/90 rounded-xl text-xs flex items-center justify-between gap-3 shadow-2xs transition-all cursor-pointer group"
+              >
+                <div className="flex items-center gap-2.5 text-purple-950 font-medium">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>LFA Framework synthesized & synced with canvas</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[11px] text-purple-700 font-semibold flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                    Highlight in Canvas <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('pdc:open-export'))}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[12px] font-semibold shadow-2xs transition-all cursor-pointer active:scale-[0.98]"
+              >
+                <Download className="w-3.5 h-3.5 stroke-[2.2]" />
+                <span>Download LFA</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  requestFocusSection('section-challenges');
+                  window.dispatchEvent(new CustomEvent('pdc:focus-composer'));
+                  onToast('Click any section on the right to edit inline, or describe your changes in the chat box.');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 hover:border-purple-300 text-[12px] font-semibold shadow-2xs transition-all cursor-pointer active:scale-[0.98]"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit LFA</span>
+              </button>
             </div>
           </div>
         )}
@@ -188,57 +194,6 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 <Sparkles className="w-3 h-3" />
                 <span>Align all with AI</span>
               </button>
-            </div>
-          </div>
-        )}
-
-        {/* Interactive Quick Action Buttons directly in the message (hidden once state is given or replied to) */}
-        {!shouldHideQuickReplies && message.quickReplies && message.quickReplies.length > 0 && (
-          <div className="my-3 max-w-xl animate-fade-in space-y-1.5">
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-gray-400">
-              {message.multiSelectQuickReplies ? 'Suggested quick replies (select one or more)' : 'Suggested quick replies'}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {message.quickReplies.map((reply, idx) => {
-                const isImmediateAction = /^(skip|draft|accept|explore|no,)/i.test(reply.trim());
-                const isMulti = Boolean(message.multiSelectQuickReplies) && !isImmediateAction;
-                const isSelected = isMulti && selectedQuickReplies.includes(reply);
-
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => {
-                      if (!isMulti) {
-                        sendMessage(reply);
-                        return;
-                      }
-                      setSelectedQuickReplies(prev =>
-                        prev.includes(reply) ? prev.filter(r => r !== reply) : [...prev, reply]
-                      );
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11.5px] font-medium transition-all shadow-2xs hover:shadow-xs cursor-pointer active:scale-95 ${
-                      isSelected
-                        ? 'bg-purple-600 text-white border-purple-600'
-                        : 'bg-white hover:bg-purple-50 text-purple-700 border-purple-200 hover:border-purple-300'
-                    }`}
-                  >
-                    {isSelected && <Check className="w-3 h-3 shrink-0 stroke-[2.5]" />}
-                    <span>{reply}</span>
-                  </button>
-                );
-              })}
-
-              {message.multiSelectQuickReplies && selectedQuickReplies.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => sendMessage(selectedQuickReplies.join('; '))}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-purple-700 hover:bg-purple-800 text-white text-[11.5px] font-semibold transition-all shadow-xs cursor-pointer active:scale-95"
-                >
-                  <span>Send selected ({selectedQuickReplies.length})</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-              )}
             </div>
           </div>
         )}

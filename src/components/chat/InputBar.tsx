@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { Paperclip, ArrowUp, Mic, AlertCircle, X, Check, Loader2, Send } from 'lucide-react';
+import { Paperclip, ArrowUp, ArrowRight, Mic, AlertCircle, X, Check, Plus, Loader2, Send, Sparkles, SkipForward, ChevronRight } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 import { useAuth } from '../../context/AuthContext';
 import { SUPPORTED_LANGUAGES, SupportedLanguage, getLocalizedText } from '../../utils/i18n';
@@ -50,7 +50,53 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
   const langDef = SUPPORTED_LANGUAGES[currentLang] || SUPPORTED_LANGUAGES.English;
   const isWelcome = variant === 'welcome';
   const [inputText, setInputText] = useState('');
+  const [selectedQuickReplies, setSelectedQuickReplies] = useState<string[]>([]);
+  const [customQuickReplies, setCustomQuickReplies] = useState<string[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Locate the latest unanswered AI message with quick reply / suggested chips
+  const activeQuickReplyMsg = useMemo(() => {
+    if (isWelcome || sending) return null;
+    const msgs = activeConversation?.messages || [];
+    if (msgs.length === 0) return null;
+
+    const detectedState = activeConversation?.context?.detectedState;
+    const isStateGiven = Boolean(
+      detectedState &&
+      detectedState !== 'State' &&
+      detectedState !== 'your state' &&
+      detectedState.trim().length > 0
+    );
+
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const msg = msgs[i];
+      if (msg.sender === 'user') break;
+      if (msg.quickReplies && msg.quickReplies.length > 0) {
+        const isStateProbe = Boolean(
+          msg.i18nKey === 'probe.state' ||
+          msg.id.startsWith('msg-state-probe') ||
+          msg.text?.toLowerCase().includes('select a state') ||
+          msg.quickReplies.some(r => r.includes('Pan-India') || r.includes('Punjab') || r.includes('Bihar'))
+        );
+        if (isStateProbe && isStateGiven) continue;
+        return msg;
+      }
+    }
+    return null;
+  }, [isWelcome, sending, activeConversation?.messages, activeConversation?.context?.detectedState]);
+
+  useEffect(() => {
+    setSelectedQuickReplies([]);
+    setCustomQuickReplies([]);
+  }, [activeQuickReplyMsg?.id]);
+
+  useEffect(() => {
+    const onFocusComposer = () => {
+      textareaRef.current?.focus();
+    };
+    window.addEventListener('pdc:focus-composer', onFocusComposer);
+    return () => window.removeEventListener('pdc:focus-composer', onFocusComposer);
+  }, []);
 
   // Voice Recording & Audio Waveform State (transcribes into text box when stopped)
   const WAVEFORM_BARS = 28;
@@ -320,9 +366,53 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
     }
   }, [cleanupAudioResources, commitTranscribedText, discardRecording, langDef.speechCode, startWaveformLoop]);
 
+  const quickReplyState = useMemo(() => {
+    if (!activeQuickReplyMsg?.quickReplies?.length) return null;
+    const all = activeQuickReplyMsg.quickReplies;
+    const skipReplies = all.filter((r) => /^skip\b/i.test(r.trim()));
+    const baseOptions = all.length > skipReplies.length
+      ? all.filter((r) => !/^skip\b/i.test(r.trim()))
+      : all;
+    const isMultiMode = Boolean(activeQuickReplyMsg.multiSelectQuickReplies);
+    const optionReplies = isMultiMode
+      ? Array.from(new Set([...baseOptions, ...customQuickReplies]))
+      : baseOptions;
+    const useCompactGrid = optionReplies.length >= 2 && optionReplies.every((r) => r.trim().length <= 32);
+    return {
+      msg: activeQuickReplyMsg,
+      optionReplies,
+      skipReplies,
+      isMultiMode,
+      useCompactGrid,
+    };
+  }, [activeQuickReplyMsg, customQuickReplies]);
+
+  const handleAddCustomQuickReply = () => {
+    const trimmed = inputText.trim();
+    if (!trimmed || sending) return;
+    const existing = quickReplyState?.optionReplies.find(
+      (r) => r.toLowerCase().trim() === trimmed.toLowerCase()
+    );
+    const valueToSelect = existing || trimmed;
+    if (!existing) {
+      setCustomQuickReplies((prev) => [...prev, trimmed]);
+    }
+    setSelectedQuickReplies((prev) =>
+      prev.includes(valueToSelect) ? prev : [...prev, valueToSelect]
+    );
+    setInputText('');
+    if (textareaRef.current) {
+      textareaRef.current.style.height = '24px';
+    }
+  };
+
   const handleSend = () => {
     if (voiceState === 'recording') {
       finishRecording();
+      return;
+    }
+    if (quickReplyState?.isMultiMode) {
+      handleAddCustomQuickReply();
       return;
     }
     if (!inputText.trim() || sending) return;
@@ -340,9 +430,189 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
     }
   };
 
+  const isClaudeDockActive = Boolean(quickReplyState);
   const inputPlaceholder = isWelcome && currentLang === 'English'
     ? 'Describe your task or ask a question, and Program Design Companion will guide you through it...'
-    : getLocalizedText('input.placeholder', currentLang);
+    : quickReplyState?.isMultiMode && currentLang === 'English'
+      ? 'Add your own option (you can add multiple)...'
+      : isClaudeDockActive && currentLang === 'English'
+        ? 'Or type your own answer...'
+        : getLocalizedText('input.placeholder', currentLang);
+
+  const composerBox = (
+    <div className="relative">
+      {voiceState === 'recording' ? (
+        /* Active Recording HUD: Clean single-row capsule with Cancel, Live Timer, Audio-Reactive Waveform, and Confirm */
+        <div className="flex items-center gap-2 sm:gap-3 border border-rose-200 bg-rose-50/50 rounded-2xl p-2 sm:px-3 sm:py-2 shadow-2xs ring-2 ring-rose-100/70 transition-all animate-fade-in">
+          {/* Cancel / Discard Button */}
+          <button
+            type="button"
+            onClick={discardRecording}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-gray-500 hover:text-rose-600 hover:bg-rose-100/80 transition-colors cursor-pointer shrink-0"
+            title="Discard recording"
+          >
+            <X className="w-4 h-4" />
+          </button>
+
+          {/* Pulsing Rec Dot + Live Digital Timer */}
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-600" />
+            </span>
+            <span className="text-[12.5px] font-mono font-semibold text-gray-800 tabular-nums min-w-[36px]">
+              {formatDuration(recordingSeconds)}
+            </span>
+          </div>
+
+          {/* Real-time Audio-Reactive Waveform Visualizer */}
+          <div
+            className="flex-1 flex items-center justify-center gap-[3px] h-7 px-2 overflow-hidden"
+            aria-label="Recording audio waveform"
+          >
+            {waveformLevels.map((level, idx) => (
+              <span
+                key={idx}
+                className="w-[3px] rounded-full bg-gradient-to-t from-purple-600 to-rose-500 transition-[height] duration-75 ease-out"
+                style={{ height: `${Math.max(16, level)}%` }}
+              />
+            ))}
+          </div>
+
+          {/* Confirm / Stop Recording Button */}
+          <button
+            type="button"
+            onClick={finishRecording}
+            className="w-8 h-8 rounded-full bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center shadow-xs cursor-pointer active:scale-90 transition-all shrink-0"
+            title="Finish recording"
+          >
+            <Check className="w-4 h-4 stroke-[2.5]" />
+          </button>
+        </div>
+      ) : voiceState === 'processing' ? (
+        /* Brief Transcribing State */
+        <div className="flex items-center justify-center gap-2.5 border border-purple-200 bg-purple-50/40 rounded-2xl p-2.5 sm:py-3 text-xs font-medium text-purple-800 shadow-2xs animate-fade-in">
+          <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
+          <span>Transcribing voice into text box...</span>
+        </div>
+      ) : (
+        /* Standard Text Composer Capsule */
+        <div
+          className={
+            isWelcome
+              ? 'flex items-center gap-2 border rounded-full px-3.5 py-2 transition-all bg-white border-purple-300/90 hover:border-purple-400 focus-within:border-purple-500 shadow-[0_4px_24px_rgba(124,58,237,0.10)] focus-within:ring-4 focus-within:ring-purple-100/70'
+              : isClaudeDockActive
+                ? 'flex items-end gap-1.5 sm:gap-2 px-1 py-0.5 transition-all bg-transparent'
+                : 'flex items-end gap-1.5 sm:gap-2 border rounded-2xl p-1.5 sm:p-2 transition-all shadow-2xs bg-gray-50/60 hover:bg-white focus-within:bg-white border-gray-200/90 hover:border-gray-300 focus-within:border-purple-500 focus-within:ring-2 focus-within:ring-purple-100/60'
+          }
+        >
+          {/* Document Upload Button */}
+          <button
+            type="button"
+            onClick={onOpenDocumentUpload}
+            className={
+              isWelcome
+                ? 'p-2 rounded-full text-gray-500 hover:text-purple-600 hover:bg-purple-50 transition-colors cursor-pointer shrink-0'
+                : 'p-1 sm:p-1.5 rounded-xl text-gray-400 hover:text-purple-600 hover:bg-purple-50 transition-colors cursor-pointer shrink-0'
+            }
+            title="Upload reference document or baseline data"
+          >
+            <Paperclip className="w-4 h-4" />
+          </button>
+
+          {/* Text Input / Textarea */}
+          <div className="flex-1 min-w-0 relative py-1 px-1 overflow-hidden">
+            {isWelcome ? (
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={inputPlaceholder}
+                className="w-full bg-transparent border-0 text-[13px] sm:text-[13.5px] text-gray-900 placeholder-gray-400 focus:outline-none leading-normal p-0 font-sans block h-6 truncate placeholder:truncate placeholder:text-ellipsis overflow-hidden"
+              />
+            ) : (
+              <textarea
+                ref={textareaRef}
+                value={inputText}
+                rows={1}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={inputPlaceholder}
+                className="w-full bg-transparent border-0 text-[13px] sm:text-[13.5px] text-gray-900 placeholder-gray-400 focus:outline-none resize-none max-h-28 sm:max-h-32 leading-normal p-0 font-sans block h-6 min-h-[24px]"
+              />
+            )}
+          </div>
+
+          {/* Keyboard helper hint */}
+          {!isWelcome && (
+            <span className="hidden sm:inline-block text-[10px] text-gray-300 font-mono self-center pr-1 select-none pointer-events-none">
+              ↵
+            </span>
+          )}
+
+          {/* Voice Microphone Button */}
+          {isVoiceSupported && (
+            <button
+              type="button"
+              onClick={startRecording}
+              className={
+                isWelcome
+                  ? 'w-9 h-9 rounded-full border border-gray-200 flex items-center justify-center transition-all cursor-pointer shrink-0 text-gray-600 hover:text-purple-600 hover:border-purple-200 hover:bg-purple-50 active:scale-95'
+                  : 'p-1.5 sm:p-2 rounded-xl transition-all cursor-pointer shrink-0 text-gray-400 hover:text-purple-600 hover:bg-purple-50 active:scale-95'
+              }
+              title="Record voice input"
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Send / Add Button */}
+          {isWelcome ? (
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!inputText.trim() || sending}
+              className={`h-9 px-4 rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold transition-all shrink-0 ${
+                inputText.trim() && !sending
+                  ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-xs cursor-pointer active:scale-95'
+                  : 'bg-purple-100/80 text-purple-400 cursor-not-allowed'
+              }`}
+              title={sending ? 'Generating response...' : 'Send message (Enter)'}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{getLocalizedText('app.send', currentLang)}</span>
+            </button>
+          ) : quickReplyState?.isMultiMode ? (
+            <button
+              type="button"
+              onClick={handleAddCustomQuickReply}
+              disabled={!inputText.trim() || sending}
+              className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11.5px] font-semibold flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors shrink-0"
+              title="Add custom option to selection (Enter)"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!inputText.trim() || sending}
+              className={`w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all shrink-0 ${
+                inputText.trim() && !sending
+                  ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-xs cursor-pointer active:scale-90'
+                  : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+              }`}
+              title={sending ? 'Generating response...' : 'Send message (Enter)'}
+            >
+              <ArrowUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.4]" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className={isWelcome ? 'w-full space-y-2' : 'p-3 bg-white border-t border-gray-100 space-y-1.5'}>
@@ -362,166 +632,148 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
         </div>
       )}
 
-      {/* Modern Floating Input Capsule (ChatGPT / Claude / WhatsApp Style) */}
-      <div className="relative">
-        {voiceState === 'recording' ? (
-          /* Active Recording HUD: Clean single-row capsule with Cancel, Live Timer, Audio-Reactive Waveform, and Confirm */
-          <div className="flex items-center gap-2 sm:gap-3 border border-rose-200 bg-rose-50/50 rounded-2xl p-2 sm:px-3 sm:py-2 shadow-2xs ring-2 ring-rose-100/70 transition-all animate-fade-in">
-            {/* Cancel / Discard Button */}
-            <button
-              type="button"
-              onClick={discardRecording}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-gray-500 hover:text-rose-600 hover:bg-rose-100/80 transition-colors cursor-pointer shrink-0"
-              title="Discard recording"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            {/* Pulsing Rec Dot + Live Digital Timer */}
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-600" />
-              </span>
-              <span className="text-[12.5px] font-mono font-semibold text-gray-800 tabular-nums min-w-[36px]">
-                {formatDuration(recordingSeconds)}
+      {/* Unified Claude-Style Quick Reply + Input Dock OR Standard Composer */}
+      {quickReplyState ? (
+        <div className="bg-white border border-gray-200/90 rounded-2xl shadow-[0_2px_12px_rgba(15,23,42,0.06)] overflow-hidden w-full animate-fade-in font-sans flex flex-col max-h-[44vh]">
+          {/* Calm Header Bar */}
+          <div className="shrink-0 bg-gray-50/70 border-b border-gray-100 px-3.5 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+              <span className="text-[11.5px] font-medium text-gray-600 truncate">
+                Choose from a quick reply chip below or type your own
               </span>
             </div>
 
-            {/* Real-time Audio-Reactive Waveform Visualizer */}
-            <div
-              className="flex-1 flex items-center justify-center gap-[3px] h-7 px-2 overflow-hidden"
-              aria-label="Recording audio waveform"
-            >
-              {waveformLevels.map((level, idx) => (
-                <span
-                  key={idx}
-                  className="w-[3px] rounded-full bg-gradient-to-t from-purple-600 to-rose-500 transition-[height] duration-75 ease-out"
-                  style={{ height: `${Math.max(16, level)}%` }}
-                />
-              ))}
+            {quickReplyState.isMultiMode ? (
+              <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200/80 tabular-nums shrink-0">
+                {selectedQuickReplies.length} / {quickReplyState.optionReplies.length} selected
+              </span>
+            ) : quickReplyState.skipReplies.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => sendMessage(quickReplyState.skipReplies[0])}
+                className="px-2 py-0.5 rounded-md text-[11px] font-medium text-gray-500 hover:text-gray-900 hover:bg-gray-200/60 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                title={quickReplyState.skipReplies[0]}
+              >
+                <SkipForward className="w-3 h-3" />
+                <span>{quickReplyState.skipReplies[0]}</span>
+              </button>
+            ) : null}
+          </div>
+
+          {/* Claude-style Selectable Option Cards */}
+          <div className="p-2.5 flex-1 min-h-0 overflow-y-auto">
+            <div className={quickReplyState.useCompactGrid ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'space-y-1.5'}>
+              {quickReplyState.optionReplies.map((reply, idx) => {
+                const isImmediateAction = /^(skip|draft|accept|explore|no,)/i.test(reply.trim());
+                const isMulti = quickReplyState.isMultiMode && !isImmediateAction;
+                const isSelected = isMulti && selectedQuickReplies.includes(reply);
+
+                return (
+                  <button
+                    key={`${quickReplyState.msg.id}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      if (!isMulti) {
+                        sendMessage(reply);
+                        return;
+                      }
+                      setSelectedQuickReplies((prev) =>
+                        prev.includes(reply) ? prev.filter((r) => r !== reply) : [...prev, reply]
+                      );
+                    }}
+                    className={`w-full text-left px-3 py-2 rounded-xl border transition-all flex items-center gap-2.5 cursor-pointer group active:scale-[0.99] ${
+                      isSelected
+                        ? 'bg-purple-50/80 border-purple-400 ring-1 ring-purple-200/70 shadow-2xs'
+                        : 'bg-white border-gray-200/80 hover:border-purple-300 hover:bg-purple-50/35 hover:shadow-2xs'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-md flex items-center justify-center text-[10.5px] font-semibold tabular-nums shrink-0 transition-colors ${
+                        isSelected
+                          ? 'bg-purple-600 text-white'
+                          : 'bg-gray-100 text-gray-500 group-hover:bg-purple-100 group-hover:text-purple-700'
+                      }`}
+                    >
+                      {isSelected ? <Check className="w-3 h-3 stroke-[2.6]" /> : idx + 1}
+                    </span>
+                    <span
+                      className={`text-[12.5px] leading-snug flex-1 min-w-0 ${
+                        isSelected ? 'text-gray-900 font-medium' : 'text-gray-800 group-hover:text-gray-950'
+                      }`}
+                    >
+                      {reply}
+                    </span>
+                    {!isMulti && (
+                      <ChevronRight className="w-3.5 h-3.5 text-gray-300 group-hover:text-purple-500 group-hover:translate-x-0.5 transition-all shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
-
-            {/* Confirm / Stop Recording Button */}
-            <button
-              type="button"
-              onClick={finishRecording}
-              className="w-8 h-8 rounded-full bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center shadow-xs cursor-pointer active:scale-90 transition-all shrink-0"
-              title="Finish recording"
-            >
-              <Check className="w-4 h-4 stroke-[2.5]" />
-            </button>
           </div>
-        ) : voiceState === 'processing' ? (
-          /* Brief Transcribing State */
-          <div className="flex items-center justify-center gap-2.5 border border-purple-200 bg-purple-50/40 rounded-2xl p-2.5 sm:py-3 text-xs font-medium text-purple-800 shadow-2xs animate-fade-in">
-            <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
-            <span>Transcribing voice into text box...</span>
-          </div>
-        ) : (
-          /* Standard Text Composer Capsule */
-          <div
-            className={
-              isWelcome
-                ? 'flex items-center gap-2 border rounded-full px-3.5 py-2 transition-all bg-white border-purple-300/90 hover:border-purple-400 focus-within:border-purple-500 shadow-[0_4px_24px_rgba(124,58,237,0.10)] focus-within:ring-4 focus-within:ring-purple-100/70'
-                : 'flex items-end gap-1.5 sm:gap-2 border rounded-2xl p-1.5 sm:p-2 transition-all shadow-2xs bg-gray-50/60 hover:bg-white focus-within:bg-white border-gray-200/90 hover:border-gray-300 focus-within:border-purple-500 focus-within:ring-2 focus-within:ring-purple-100/60'
-            }
-          >
-            {/* Document Upload Button */}
-            <button
-              type="button"
-              onClick={onOpenDocumentUpload}
-              className={
-                isWelcome
-                  ? 'p-2 rounded-full text-gray-500 hover:text-purple-600 hover:bg-purple-50 transition-colors cursor-pointer shrink-0'
-                  : 'p-1 sm:p-1.5 rounded-xl text-gray-400 hover:text-purple-600 hover:bg-purple-50 transition-colors cursor-pointer shrink-0'
-              }
-              title="Upload reference document or baseline data"
-            >
-              <Paperclip className="w-4 h-4" />
-            </button>
 
-            {/* Text Input / Textarea */}
-            <div className="flex-1 min-w-0 relative py-1 px-1 overflow-hidden">
-              {isWelcome ? (
-                <input
-                  type="text"
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={inputPlaceholder}
-                  className="w-full bg-transparent border-0 text-[13px] sm:text-[13.5px] text-gray-900 placeholder-gray-400 focus:outline-none leading-normal p-0 font-sans block h-6 truncate placeholder:truncate placeholder:text-ellipsis overflow-hidden"
-                />
+          {/* Flush Integrated "Type your own" Input Row */}
+          <div className="shrink-0 px-2.5 py-2 bg-gray-50/50 focus-within:bg-white border-t border-gray-100 transition-colors">
+            {composerBox}
+          </div>
+
+          {/* Pinned Multi-Select Footer */}
+          {quickReplyState.isMultiMode && (
+            <div className="shrink-0 px-3.5 py-2 bg-gray-50/80 border-t border-gray-200/80 flex items-center justify-between gap-2">
+              {quickReplyState.skipReplies.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => sendMessage(quickReplyState.skipReplies[0])}
+                  className="px-3 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 hover:text-gray-900 text-[11.5px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                  <span>{quickReplyState.skipReplies[0]}</span>
+                </button>
               ) : (
-                <textarea
-                  ref={textareaRef}
-                  value={inputText}
-                  rows={1}
-                  onChange={(e) => setInputText(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={inputPlaceholder}
-                  className="w-full bg-transparent border-0 text-[13px] sm:text-[13.5px] text-gray-900 placeholder-gray-400 focus:outline-none resize-none max-h-28 sm:max-h-32 leading-normal p-0 font-sans block h-6 min-h-[24px]"
-                />
+                <span className="text-[11px] text-gray-400">Select one or more options above</span>
               )}
+
+              {(() => {
+                const pendingDraft = inputText.trim();
+                const mergedToSend = pendingDraft && !selectedQuickReplies.some((r) => r.toLowerCase().trim() === pendingDraft.toLowerCase())
+                  ? [...selectedQuickReplies, pendingDraft]
+                  : selectedQuickReplies;
+                const sendCount = mergedToSend.length;
+                return (
+                  <button
+                    type="button"
+                    disabled={sendCount === 0}
+                    onClick={() => {
+                      setSelectedQuickReplies([]);
+                      setCustomQuickReplies([]);
+                      setInputText('');
+                      if (textareaRef.current) {
+                        textareaRef.current.style.height = 'auto';
+                      }
+                      sendMessage(mergedToSend.join('; '));
+                    }}
+                    className={`px-3.5 py-1 rounded-lg text-[11.5px] font-semibold flex items-center gap-1.5 transition-all shadow-2xs ${
+                      sendCount > 0
+                        ? 'bg-purple-600 hover:bg-purple-700 text-white cursor-pointer active:scale-95'
+                        : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <span>
+                      {selectedQuickReplies.length === 0 && pendingDraft
+                        ? 'Send'
+                        : `Send selected${sendCount > 0 ? ` (${sendCount})` : ''}`}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                );
+              })()}
             </div>
-
-            {/* Keyboard helper hint */}
-            {!isWelcome && (
-              <span className="hidden sm:inline-block text-[10px] text-gray-300 font-mono self-center pr-1 select-none pointer-events-none">
-                ↵
-              </span>
-            )}
-
-            {/* Voice Microphone Button */}
-            {isVoiceSupported && (
-              <button
-                type="button"
-                onClick={startRecording}
-                className={
-                  isWelcome
-                    ? 'w-9 h-9 rounded-full border border-gray-200 flex items-center justify-center transition-all cursor-pointer shrink-0 text-gray-600 hover:text-purple-600 hover:border-purple-200 hover:bg-purple-50 active:scale-95'
-                    : 'p-1.5 sm:p-2 rounded-xl transition-all cursor-pointer shrink-0 text-gray-400 hover:text-purple-600 hover:bg-purple-50 active:scale-95'
-                }
-                title="Record voice input"
-              >
-                <Mic className="w-4 h-4" />
-              </button>
-            )}
-
-            {/* Send Button */}
-            {isWelcome ? (
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={!inputText.trim() || sending}
-                className={`h-9 px-4 rounded-full flex items-center justify-center gap-1.5 text-[12.5px] font-semibold transition-all shrink-0 ${
-                  inputText.trim() && !sending
-                    ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-xs cursor-pointer active:scale-95'
-                    : 'bg-purple-100/80 text-purple-400 cursor-not-allowed'
-                }`}
-                title={sending ? 'Generating response...' : 'Send message (Enter)'}
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{getLocalizedText('app.send', currentLang)}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={!inputText.trim() || sending}
-                className={`w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all shrink-0 ${
-                  inputText.trim() && !sending
-                    ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-xs cursor-pointer active:scale-90'
-                    : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                }`}
-                title={sending ? 'Generating response...' : 'Send message (Enter)'}
-              >
-                <ArrowUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.4]" />
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      ) : (
+        composerBox
+      )}
 
       {/* Modern Disclaimer Footer */}
       {!isWelcome && (

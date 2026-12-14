@@ -130,7 +130,7 @@ export const UI_TRANSLATIONS: Record<string, Record<SupportedLanguage, string>> 
   },
 
   'ask.impact': {
-    English: `Challenge grounded for **{STATE}**!\n\n> *"{CHALLENGE}"*\n\nWhat is the specific **intended student impact** and measurable milestones you want to achieve for students in **{STATE}**?\n\n*(Please write/type your intended impact below — e.g., Grade 2-3 reading fluency benchmarks, non-reader reduction, comprehension goals)*:`,
+    English: `Challenge grounded for **{STATE}**!\n\n> *"{CHALLENGE}"*\n\nWhat is the specific **intended student impact** and measurable milestones you want to achieve for students in **{STATE}**?\n\n*(Select one or more impact statements below or add your own)*:`,
     Hindi: `चुनौती **{STATE}** के लिए निर्धारित की गई है!\n\n> *"{CHALLENGE}"*\n\n**{STATE}** के छात्रों के लिए आप क्या विशिष्ट **अपेक्षित प्रभाव (Intended Impact)** और मापने योग्य लक्ष्य हासिल करना चाहते हैं?\n\n*(कृपया अपना अपेक्षित प्रभाव नीचे लिखें)*:`,
     Kannada: `ಸವಾಲು **{STATE}** ಗಾಗಿ ನಿಗದಿಯಾಗಿದೆ!\n\n> *"{CHALLENGE}"*\n\n**{STATE}** ನಲ್ಲಿ ವಿದ್ಯಾರ್ಥಿಗಳಿಗಾಗಿ ನೀವು ಸಾಧಿಸಲು ಬಯಸುವ ನಿರ್ದಿಷ್ಟ **ಅಪೇಕ್ಷಿತ ಪ್ರಭಾವ (Intended Impact)** ಏನು?\n\n*(ದಯವಿಟ್ಟು ನಿಮ್ಮ ಅಪೇಕ್ಷಿತ ಪ್ರಭಾವವನ್ನು ಕೆಳಗೆ ಬರೆಯಿರಿ)*:`,
     Tamil: `சவால் **{STATE}** மாநிலத்திற்காக அமைக்கப்பட்டது!\n\n> *"{CHALLENGE}"*\n\n**{STATE}** மாணவர்களுக்கு நீங்கள் அடைய விரும்பும் குறிப்பிட்ட **அடையாள தாக்கம் (Intended Impact)** என்ன?\n\n*(தயவுசெய்து உங்கள் தாக்கத்தை கீழே எழுதவும்)*:`,

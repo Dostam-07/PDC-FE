@@ -171,7 +171,7 @@ export function buildDownstreamReviewNudge(
           .map((s) => s.label)
           .join(', ')}, and ${affectedSections[affectedSections.length - 1].label}`;
 
-  const message = `Since ${sourceLabel} was updated, please have a look at ${namesList} to make sure everything stays aligned.`;
+  const message = `Since ${sourceLabel} was updated, we request you to have a look at ${namesList} that may be affected before proceeding.`;
 
   const now = Date.now();
   const pendingUpdates: Record<string, PendingReviewItem> = {};
@@ -193,4 +193,10 @@ export function buildDownstreamReviewNudge(
     },
     pendingUpdates,
   };
+}
+
+export function formatAmendmentReviewNote(reviewNudge: ReviewNudge | null | undefined): string {
+  if (!reviewNudge || reviewNudge.affectedSections.length === 0) return '';
+  const list = reviewNudge.affectedSections.map((s) => `• **${s.label}**`).join('\n');
+  return `\n\nWe request you to have a look at these areas that may be affected as you have made some amendments before proceeding:\n${list}\n\nOnce everything looks good, we can continue.`;
 }

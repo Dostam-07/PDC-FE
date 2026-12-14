@@ -636,14 +636,14 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
             />
             </div>
 
-            {/* Manual trigger: pick / re-pick the impact indicators for this statement */}
+            {/* Red alert CTA: only shown when Impact Indicators are pending or Challenge/Impact statement changed */}
             {!isPreviewMode && matrix && (() => {
               const hasIndicatorText = !!(displayMatrix.impact?.indicators && displayMatrix.impact.indicators.trim() !== '');
-              // Indicators are pending when the statement exists but no indicators verify it yet
-              // (e.g. right after the impact statement was added or changed)
               const indicatorsPending = !hasIndicatorText;
+              const impactNeedsReselect = indicatorsPending || Boolean(pendingReviewSections?.['section-impact']);
+              if (!impactNeedsReselect) return null;
               return (
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -651,20 +651,16 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                       .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9%])/g)
                       .map(s => s.trim())
                       .filter(Boolean);
-                    requestImpactIndicators(statements, { resetIndicators: indicatorsPending });
+                    requestImpactIndicators(statements, { resetIndicators: true });
                   }}
-                  className={
-                    indicatorsPending
-                      ? 'inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10.5px] font-semibold transition-colors cursor-pointer animate-pulse'
-                      : 'inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-[10.5px] font-semibold transition-colors cursor-pointer'
-                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10.5px] font-semibold transition-colors cursor-pointer animate-pulse"
                   title={
                     indicatorsPending
                       ? 'The impact statement has no verified indicators yet. Select them now.'
-                      : 'Choose the measurable indicators that verify this intended impact'
+                      : 'Challenge or Impact statement changed — re-select matching impact indicators'
                   }
                 >
-                  {indicatorsPending ? <AlertCircle className="w-3 h-3" /> : <Target className="w-3 h-3" />}
+                  <AlertCircle className="w-3 h-3" />
                   <span>
                     {indicatorsPending
                       ? 'Impact indicators needed - select them'
@@ -911,21 +907,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
               ))}
             </div>
           ) : (
-            <div className="p-4 bg-white border border-dashed border-indigo-200 rounded-xl text-center">
-              <span className="font-serif text-gray-600 text-[15px] font-normal block mb-2">
-                No stakeholders mapped yet.
-              </span>
-              {!isPreviewMode && displayMatrix && (
-                <button
-                  type="button"
-                  onClick={() => setIsStakeholderSelectorOpen(true)}
-                  className="px-3 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Select Stakeholders</span>
-                </button>
-              )}
-            </div>
+            <span className="font-serif text-gray-600 text-[17px] font-normal">No stakeholders mapped yet.</span>
           )}
         </div>
       </div>
@@ -1299,21 +1281,7 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
               ))}
             </div>
           ) : (
-            <div className="p-4 bg-white border border-dashed border-amber-200 rounded-xl text-center">
-              <span className="font-serif text-gray-600 text-[15px] font-normal block mb-2">
-                No activities defined yet.
-              </span>
-              {!isPreviewMode && displayMatrix && (
-                <button
-                  type="button"
-                  onClick={() => setIsActivitySelectorOpen(true)}
-                  className="px-3 py-1 bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Select Activities</span>
-                </button>
-              )}
-            </div>
+            <span className="font-serif text-gray-600 text-[17px] font-normal">No activities defined yet.</span>
           )}
         </div>
       </div>
@@ -1651,15 +1619,17 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
           <span>{sectionIndex + 1}. {getLocalizedText('section.yourLfa', currentLang)}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setIsLfaExpanded(true)}
-            title="Open the full-width LFA table"
-            className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-white text-purple-700 border border-purple-200 hover:bg-purple-50 transition-colors"
-          >
-            <Maximize2 className="w-3 h-3" />
-            Expand
-          </button>
+          {!isFullscreen && (
+            <button
+              type="button"
+              onClick={() => setIsLfaExpanded(true)}
+              title="Open the full-width LFA table"
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-white text-purple-700 border border-purple-200 hover:bg-purple-50 transition-colors"
+            >
+              <Maximize2 className="w-3 h-3" />
+              Expand
+            </button>
+          )}
           <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-100 text-purple-700 border border-purple-200">
             Core Deliverable
           </span>

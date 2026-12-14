@@ -11,7 +11,7 @@ const REASONING_STEPS = [
   { label: 'Synthesizing stakeholder roles & intermediate shifts in practice', percent: 50 },
   { label: 'Formulating dual verification indicators (Action & Classroom Effect)', percent: 75 },
   { label: 'Structuring delivery activities, verifiable outputs & inputs', percent: 90 },
-  { label: 'Finalizing 4x4 Logical Framework Analysis (LFA) Matrix', percent: 100 },
+  { label: 'Finalizing LFA Framework Matrix', percent: 100 },
 ];
 
 export const GeneratingProgressCard: React.FC<GeneratingProgressCardProps> = () => {

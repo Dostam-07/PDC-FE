@@ -252,11 +252,6 @@ export function handleConversationalRefinement(
         `• **📦 Output:** Countable deliverable in Section 6 (Outputs)\n` +
         `• **📊 Tabular View:** Synchronized into Section 7 (Your LFA Table)\n\n` +
         `Everything is saved and ready!`,
-      quickReplies: [
-        'Add another stakeholder',
-        'Review Your LFA Table',
-        'Download framework (.xlsx)'
-      ],
       changeSummary: {
         action: 'modify',
         section: 'general',
@@ -462,10 +457,8 @@ export function handleConversationalRefinement(
 
       // Active prompt to define or refine Outcomes, Activity, and Output for the added stakeholder
       let promptBlock = '';
-      let quickReplies: string[] | undefined = undefined;
 
       if (addsToPerform.length > 0) {
-        const primaryAdd = addsToPerform[0];
         const addedNames = addsToPerform.map(a => a.canonicalName).join(', ');
 
         promptBlock = `\n\n---\n\n` +
@@ -476,28 +469,17 @@ export function handleConversationalRefinement(
             `• **⚡ Key Activity:** *"${addDef.activityDesc}"*\n` +
             `  *(Benchmark: "${addDef.activityMetric}")*\n` +
             `• **📦 Tangible Output:** *"${addDef.outputStmt}"*`
-          )).join('\n\n') +
-          `\n\n### **Want to add anything else?**\n` +
-          `You can customize these or add more outcomes, activities, or outputs for **${addedNames}**. What would you like to do?`;
-
-        quickReplies = [
-          'No, looks good!',
-          `Add custom Outcome for ${primaryAdd.canonicalName}`,
-          `Add custom Activity for ${primaryAdd.canonicalName}`,
-          `Add custom Output for ${primaryAdd.canonicalName}`,
-          'Add another stakeholder'
-        ];
+          )).join('\n\n');
       }
 
       const responseMessage = `${summaryTitle}:\n\n` +
         responseParts.join('\n\n') +
         promptBlock +
-        `\n\n✨ **Live Synchronization:** All changes have been updated in **Section 3 (Stakeholders)**, **Section 4 (Outcomes)**, **Section 5 (Activities)**, and in **Section 7 (Your LFA Table)** on the right preview panel.`;
+        `\n\n✨ **Live Synchronization:** All changes have been updated on the right preview panel.`;
 
       return {
         updatedMatrix: matrix,
         responseMessage,
-        quickReplies,
         changeSummary: {
           action: addsToPerform.length > 0 && removesToPerform.length > 0 ? 'compound' : addsToPerform.length > 0 ? 'add' : 'remove',
           section: 'stakeholders',

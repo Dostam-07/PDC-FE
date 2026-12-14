@@ -184,7 +184,7 @@ What challenge or question would you like to explore today?`;
                     message={msg}
                     selectedCitationNum={selectedCitationNum}
                     onSelectCitationNum={(num) => setSelectedCitationNum(num)}
-                    onOpenFeedback={(msgId) => setFeedbackModalMessageId(msgId)}
+                    onOpenFeedback={(msgId, type) => setFeedbackModalMessageId(msgId, type)}
                     onToast={(msg) => setToastMessage(msg)}
                   />
                 </div>
@@ -201,12 +201,14 @@ What challenge or question would you like to explore today?`;
                       message={latestMsg}
                       selectedCitationNum={selectedCitationNum}
                       onSelectCitationNum={(num) => setSelectedCitationNum(num)}
-                      onOpenFeedback={(msgId) => setFeedbackModalMessageId(msgId)}
+                      onOpenFeedback={(msgId, type) => setFeedbackModalMessageId(msgId, type)}
                       onToast={(msg) => setToastMessage(msg)}
                     />
                   </div>
                   {/* AI Thinking Indicator */}
-                  {sending && <ThinkingBubble />}
+                  {sending &&
+                    latestMsg.specificOutput?.type !== 'generating' &&
+                    !latestMsg.id.startsWith('msg-ready-') && <ThinkingBubble />}
                 </div>
               )}
             </>

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Plus, Loader2, ChevronUp, ChevronDown, UserPlus, X, Search, Sparkles, SkipForward } from 'lucide-react';
+import { Check, Plus, Loader2, ChevronUp, ChevronDown, UserPlus, X, Search, SkipForward, ArrowRight } from 'lucide-react';
 import { useChat } from '../../context/ChatContext';
 import { isMatchingStakeholder } from './StakeholderSelectionCard';
-import { buildContextualStakeholderCascade, analyzeStakeholderGaps, StakeholderGapRecommendation } from '../../utils/stakeholderCascade';
+import type { RealStakeholderGroup } from '../../services/pdcApiService';
+import { buildContextualStakeholderCascade } from '../../utils/stakeholderCascade';
 
 interface StakeholderBottomDockProps {
   suggestedStakeholders?: string[];
@@ -71,7 +72,7 @@ const FALLBACK_GROUPS: RealStakeholderGroup[] = [
 export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
   suggestedStakeholders,
 }) => {
-  const { activeConversation, confirmStakeholders, sending } = useChat();
+  const { activeConversation, submitStakeholderSelection, sending } = useChat();
   const activeState = activeConversation?.context?.detectedState;
   const challengeText = activeConversation?.context?.lfaMatrix?.challengeStatement || activeConversation?.context?.challenge || '';
   const impactText = activeConversation?.context?.lfaMatrix?.impact?.statement || activeConversation?.context?.expectedChange || '';
@@ -82,6 +83,13 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
   );
 
   const [selected, setSelected] = useState<string[]>(() => {
+    const existingRoles = (activeConversation?.context?.lfaMatrix?.personas || [])
+      .map((p: any) => p?.role)
+      .filter((r: any): r is string => Boolean(r && typeof r === 'string'));
+    if (existingRoles.length > 0) return existingRoles;
+    const savedRoles = activeConversation?.context?.stakeholders;
+    if (Array.isArray(savedRoles) && savedRoles.length > 0) return savedRoles;
+
     const combined = `${challengeText} ${impactText}`.toLowerCase();
     if (!combined.trim()) return [];
     const matched: string[] = [];
@@ -125,7 +133,8 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
     school: true,
     centre: true,
   });
-  const [gapRecs, setGapRecs] = useState<StakeholderGapRecommendation[] | null>(null);
+  const [gapRecs_unused] = useState<null>(null);
+  void gapRecs_unused;
   const [customRole, setCustomRole] = useState('');
 
   // Centered modal state for unfamiliar/custom stakeholders
@@ -157,11 +166,6 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
 
   const toggleLevel = (levelId: string) => {
     setOpenLevels(prev => ({ ...prev, [levelId]: !prev[levelId] }));
-  };
-
-  const handleGetRecommendations = () => {
-    setIsExpanded(true);
-    setGapRecs(analyzeStakeholderGaps(selected, cascadeConfig));
   };
 
   const toggleStakeholder = (name: string) => {
@@ -217,15 +221,15 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
     setRoleDescription('');
   };
 
-  const handleBuildFramework = async () => {
+  const handleConfirmSelection = async () => {
     if (selected.length === 0 || sending) return;
-    await confirmStakeholders(selected, customDetailsMap);
+    await submitStakeholderSelection(selected, customDetailsMap);
   };
 
   const handleSkipStakeholders = async () => {
     if (sending) return;
     const preliminary = selected.length > 0 ? selected : primarySuggestions.slice(0, 3);
-    await confirmStakeholders(preliminary, customDetailsMap);
+    await submitStakeholderSelection(preliminary, customDetailsMap);
   };
 
   const isSelected = (name: string) =>
@@ -234,7 +238,7 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
   return (
     <div className="p-3 bg-white border-t border-gray-100 animate-fade-in">
       <div className="rounded-2xl border border-gray-200/90 bg-[#faf9f6] p-3.5 shadow-xs flex flex-col gap-2.5 max-h-[46vh] overflow-hidden">
-        {/* Context Pill + Search & AI Recommendations Header */}
+        {/* Context Pill Header */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
           <div className="text-[11px] text-indigo-900 bg-indigo-50/90 border border-indigo-200/80 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5">
             <span>Context:</span>
@@ -244,15 +248,6 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
             <span className="text-indigo-300">•</span>
             <span>{cascadeConfig.themeLabel}</span>
           </div>
-
-          <button
-            type="button"
-            onClick={handleGetRecommendations}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11px] font-semibold transition-colors cursor-pointer"
-          >
-            <Sparkles className="w-3 h-3" />
-            <span>Get AI Recommendations</span>
-          </button>
         </div>
 
         {/* Expanded Contextual Cascade (Matches Stakeholder Guidelines §4.3–4.5) */}
@@ -270,59 +265,8 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
               />
             </div>
 
-            {/* Unified Scrollable Area: AI Recommendations + Hierarchical Cascade */}
+            {/* Scrollable Hierarchical Cascade */}
             <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
-              {/* AI Functional Gap Recommendations (Non-intrusive, user stays in control) */}
-              {gapRecs && (
-              <div className="p-2.5 rounded-xl bg-amber-50/90 border border-amber-200/90 space-y-1.5 text-[11.5px]">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-amber-950 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                    Recommended to cover systemic functions
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setGapRecs(null)}
-                    className="text-amber-700 hover:text-amber-900 p-0.5 cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-                {gapRecs.length === 0 ? (
-                  <p className="text-amber-900 text-[11px]">
-                    Your current selection already covers implementation, leadership, academic mentoring, administrative oversight, and community support.
-                  </p>
-                ) : (
-                  <div className="space-y-1">
-                    {gapRecs.map((rec, idx) => {
-                      const alreadyAdded = isSelected(rec.stakeholder);
-                      return (
-                        <div key={idx} className="flex items-start justify-between gap-2 bg-white/80 rounded-lg p-2 border border-amber-100">
-                          <div className="min-w-0">
-                            <div className="font-semibold text-gray-900 text-[11.5px]">
-                              {rec.stakeholder} <span className="font-normal text-amber-800">({rec.functionGap})</span>
-                            </div>
-                            <div className="text-[10.5px] text-gray-600">{rec.reason}</div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={alreadyAdded}
-                            onClick={() => !alreadyAdded && toggleStakeholder(rec.stakeholder)}
-                            className={`px-2 py-1 rounded-md text-[10.5px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                              alreadyAdded
-                                ? 'bg-emerald-100 text-emerald-800 cursor-default'
-                                : 'bg-purple-600 hover:bg-purple-700 text-white'
-                            }`}
-                          >
-                            {alreadyAdded ? 'Added' : '+ Add'}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
 
             {/* Hierarchical Collapsible Cascade */}
             <div className="rounded-xl border border-gray-200/90 bg-white divide-y divide-gray-100">
@@ -475,7 +419,7 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
 
             <button
               type="button"
-              onClick={handleBuildFramework}
+              onClick={handleConfirmSelection}
               disabled={selected.length === 0 || sending}
               className={`px-3.5 py-1.5 rounded-xl text-[11.5px] font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 selected.length > 0 && !sending
@@ -486,10 +430,13 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
               {sending ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  <span>Building...</span>
+                  <span>Saving...</span>
                 </>
               ) : (
-                <span>Build framework</span>
+                <>
+                  <span>Done{selected.length > 0 ? ` (${selected.length})` : ''}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </>
               )}
             </button>
           </div>

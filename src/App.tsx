@@ -29,6 +29,7 @@ const MainAppContent: React.FC = () => {
     selectedCitationNum,
     setSelectedCitationNum,
     feedbackModalMessageId,
+    feedbackInitialType,
     setFeedbackModalMessageId,
     notice,
     setNotice,
@@ -274,6 +275,12 @@ const MainAppContent: React.FC = () => {
 
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
+  useEffect(() => {
+    const handleOpenExport = () => setIsExportModalOpen(true);
+    window.addEventListener('pdc:open-export', handleOpenExport);
+    return () => window.removeEventListener('pdc:open-export', handleOpenExport);
+  }, []);
+
   const isWelcomeMode =
     !isAdminView &&
     (!activeConversation ||
@@ -451,6 +458,7 @@ const MainAppContent: React.FC = () => {
       {feedbackModalMessageId && (
         <FeedbackModal
           messageId={feedbackModalMessageId}
+          initialType={feedbackInitialType}
           onClose={() => setFeedbackModalMessageId(null)}
         />
       )}

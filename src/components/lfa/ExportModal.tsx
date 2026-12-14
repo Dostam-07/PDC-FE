@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, FileSpreadsheet, X, Check, ArrowDownToLine, ShieldCheck } from 'lucide-react';
+import { ArrowDown, X, Check } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { LFAMatrix } from '../../types/lfa';
 import { getOutputIndicator } from '../../utils/outputIndicators';
@@ -123,9 +123,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ matrix, isOpen, onClos
       <div className="bg-white border border-gray-200 text-gray-900 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-gray-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <Download className="w-4 h-4" />
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <ArrowDown className="w-4 h-4 stroke-[2.2]" />
             </div>
             <div>
               <h3 className="font-semibold text-gray-900 text-sm">Download Programme Design</h3>
@@ -133,6 +133,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ matrix, isOpen, onClos
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
           >
@@ -140,62 +141,65 @@ export const ExportModal: React.FC<ExportModalProps> = ({ matrix, isOpen, onClos
           </button>
         </div>
 
-        {/* Single Excel (.xlsx) Export Card */}
+        {/* Single Excel (.xlsx) Card */}
         <div className="my-5">
-          <div
+          <button
+            type="button"
             onClick={handleExportExcel}
-            className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between group ${
+            disabled={isDownloading}
+            className={`w-full p-4 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3.5 group disabled:opacity-75 disabled:cursor-wait ${
               downloadSuccess
-                ? 'bg-emerald-50 border-emerald-300'
-                : 'bg-white border-gray-200 hover:border-emerald-400 hover:bg-emerald-50/30 shadow-2xs hover:shadow-xs'
+                ? 'bg-emerald-50/70 border-emerald-400'
+                : 'bg-white border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50/20 shadow-2xs'
             }`}
           >
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <FileSpreadsheet className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-[13.5px] font-semibold text-gray-900">Excel Workbook (.xlsx)</div>
-                <div className="text-[11.5px] text-gray-500 mt-1 leading-relaxed">
-                  Multi-sheet Microsoft Excel workbook containing your complete Logical Framework Matrix, Outcomes, Activities, Outputs, and Stakeholder Personas.
-                </div>
+            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 font-bold text-[10.5px] tracking-tight group-hover:scale-105 transition-transform">
+              .XLSX
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13.5px] font-semibold text-gray-900">Excel Workbook</div>
+              <div className="text-[11.5px] text-gray-500 mt-1 leading-relaxed">
+                Multi-sheet Microsoft Excel workbook containing your complete Logical Framework Matrix, Outcomes, Activities, Outputs, and Stakeholder Personas.
               </div>
             </div>
-
-            <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
-              <span
-                className={`text-xs font-semibold flex items-center gap-1.5 ${
-                  downloadSuccess ? 'text-emerald-700' : 'text-emerald-700 group-hover:text-emerald-800'
-                }`}
-              >
-                {isDownloading ? (
-                  'Generating Excel (.xlsx)...'
-                ) : downloadSuccess ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" /> Downloaded (.xlsx)
-                  </>
-                ) : (
-                  <>
-                    <ArrowDownToLine className="w-3.5 h-3.5" /> Download Excel (.xlsx)
-                  </>
-                )}
-              </span>
-              <span className="text-[10.5px] text-gray-400 font-mono bg-gray-100 px-1.5 py-0.5 rounded">.xlsx</span>
-            </div>
-          </div>
+          </button>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between pt-3 border-t border-gray-100 text-[11px] text-gray-400">
-          <div className="flex items-center gap-1 text-emerald-700 font-medium text-[10px]">
-            <ShieldCheck className="w-3.5 h-3.5" /> 100% Client-side export
+        <div className="flex items-center justify-between gap-3 pt-3.5 border-t border-gray-100">
+          <div className="flex items-center gap-1.5 text-emerald-700 font-medium text-[11px]">
+            <Check className="w-3.5 h-3.5 stroke-[2.4] shrink-0" />
+            <span>100% Client-side export</span>
           </div>
-          <button
-            onClick={onClose}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
-          >
-            Close
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-medium text-gray-700 transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={isDownloading}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-70 disabled:cursor-wait"
+            >
+              {isDownloading ? (
+                <span>Generating (.xlsx)...</span>
+              ) : downloadSuccess ? (
+                <>
+                  <Check className="w-3.5 h-3.5 stroke-[2.4]" />
+                  <span>Downloaded (.xlsx)</span>
+                </>
+              ) : (
+                <>
+                  <ArrowDown className="w-3.5 h-3.5 stroke-[2.2]" />
+                  <span>Download Excel (.xlsx)</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -41,6 +41,27 @@ export function selectImpactProbes(
     return null;
   }
 
+  // 0. Off-topic / unrelated input (or a question back to us) -> ask for the
+  //    intended impact instead of drafting from unrelated text.
+  const EDUCATION_TERMS =
+    /\b(student|students|child|children|learner|learners|youth|adolescent|adolescents|read|reads|reading|literacy|numeracy|math|maths|mathematics|arithmetic|number|learn|learns|learning|school|schools|schooling|teacher|teachers|classroom|classrooms|grade|grades|education|educational|attendance|retention|migration|dropout|enrol|enrolment|enrollment|comprehension|fluency|phonics|writing|competenc|competencies|competency|curricul|curriculum|exam|exams|assessment|assessments|skill|skills|pedagog|mentor|mentoring|coaching|wellbeing|well-being|transition|instruction|teaching|lesson|lessons|textbook|textbooks|tlm|anganwadi|literate|illiterate)\b/i;
+  const looksLikeQuestion =
+    /\?\s*$/.test(clean) ||
+    /^(what|why|how|when|which|who|whose|can you|could you|would you|should i|is it|are there|do you|tell me)\b/i.test(lower);
+
+  if (looksLikeQuestion || !EDUCATION_TERMS.test(lower)) {
+    return {
+      questions: [
+        `That seems to sit outside the intended impact for **${stateName}**. In a sentence or two, what should be different for students, teachers or schools once this programme succeeds?`,
+      ],
+      quickReplies: [
+        'Students build grade-appropriate foundational literacy & numeracy',
+        'Students attend regularly and stay in school',
+        'Skip and draft now',
+      ],
+    };
+  }
+
   // Long well-articulated statements (>= 10 words, already student/competency grounded) do not need probing
   const isWellArticulated =
     wordCount >= 10 &&

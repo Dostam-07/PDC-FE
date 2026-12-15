@@ -1194,7 +1194,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (/^(accept|accept & continue|looks good|continue|proceed|done|next)/i.test(lowerTrim)) {
           const finalChallenge = activeConversation.context?.lfaMatrix?.challengeStatement || activeConversation.context?.challenge || initialProblem;
-          const statementOptions = generateSuggestedImpactStatements(finalChallenge, stateName);
+          // Free-flowing text, not a chip picker: the user writes their intended
+          // impact in their own words. Follow-up questions are only asked if what
+          // they wrote is vague, institutional-only or off-topic.
           const impactAskMsg: ChatMessage = {
             id: `msg-impact-ask-${Date.now()}`,
             sender: 'ai',
@@ -1202,8 +1204,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             i18nKey: 'ask.impact',
             i18nVariables: { STATE: stateName, CHALLENGE: finalChallenge },
-            quickReplies: [...statementOptions, 'Skip and draft now'],
-            multiSelectQuickReplies: true,
           };
           setActiveConversation(prev => {
             if (!prev) return null;
@@ -1606,14 +1606,32 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : [];
 
         const isDirectSkip = /^(skip|draft now|skip and draft now)/i.test(initialImpactInput.trim());
+
+        // The user's own wording is what they should see back. When they answer a
+        // probe with a full statement, use that verbatim instead of synthesizing.
+        // (The earlier vague/off-topic text they typed is only a fallback.)
+        const looksLikeFullStatement = (value: string) => {
+          const trimmed = value.trim();
+          if (!trimmed) return false;
+          const words = trimmed.split(/\s+/).length;
+          return (
+            words >= 8 &&
+            /\b(child|children|student|students|learner|learners|youth|adolescent|teacher|teachers|school|schools)\b/i.test(trimmed)
+          );
+        };
+        const statementSource =
+          probeAnswers.length > 0 && !isDirectSkip && looksLikeFullStatement(probeAnswers[probeAnswers.length - 1])
+            ? probeAnswers[probeAnswers.length - 1]
+            : initialImpactInput;
+
         const explicitStatements =
-          probeAnswers.length === 0 &&
           !isDirectSkip &&
-          (initialImpactInput.includes(';') || initialImpactInput.includes('\n') || initialImpactInput.split(/\s+/).length >= 10)
-            ? initialImpactInput
+          (statementSource.includes(';') || statementSource.includes('\n') || looksLikeFullStatement(statementSource))
+            ? statementSource
                 .split(/\s*;\s*|\n+/g)
                 .map((s: string) => s.trim())
                 .filter((s: string) => s && !/^(skip|draft now|skip and draft now)/i.test(s))
+                .map((s: string) => (/[.!?]$/.test(s) ? s : `${s}.`))
             : [];
 
         const synth: SynthesizedImpactDraft = explicitStatements.length > 0

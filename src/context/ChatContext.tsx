@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Conversation, ChatMessage, SourceCitation, LFAVersion, PendingReviewItem } from '../types/chat';
 import { LFAMatrix, LFAOutcome, LFAActivity, LFAOutput } from '../types/lfa';
-import { detectEditedSectionId, buildDownstreamReviewNudge, formatAmendmentReviewNote } from '../utils/sectionNudges';
+import { detectEditedSectionId, buildDownstreamReviewNudge, formatPendingReviewNote } from '../utils/sectionNudges';
 import { selectOptionalChallengeProbe, synthesizeChallengeDraft } from '../utils/challengeStatement';
 import { pdcApiService, RealConversation, RealDraft, ImpactReview } from '../services/pdcApiService';
 import { handleConversationalRefinement, findStakeholderDef, KNOWN_STAKEHOLDERS } from '../utils/conversationRefinement';
@@ -172,6 +172,8 @@ export interface ConversationSnapshot {
   activeVersionId?: string;
   lfaMatrix?: LFAMatrix | null;
   versions?: LFAVersion[];
+  /** Sections still flagged amber awaiting review — survives reload / switching docs. */
+  pendingReviewSections?: Record<string, PendingReviewItem>;
 }
 
 function conversationSnapshotKey(id: string): string {
@@ -194,6 +196,10 @@ export const saveConversationSnapshot = (conv: Conversation) => {
       activeVersionId: ctx.activeVersionId,
       lfaMatrix: ctx.lfaMatrix || null,
       versions: Array.isArray(ctx.versions) ? ctx.versions : undefined,
+      pendingReviewSections:
+        ctx.pendingReviewSections && Object.keys(ctx.pendingReviewSections).length > 0
+          ? ctx.pendingReviewSections
+          : undefined,
     };
     localStorage.setItem(conversationSnapshotKey(conv.id), JSON.stringify(snapshot));
 
@@ -556,6 +562,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let cachedDetectedState: string | undefined = undefined;
       let cachedStakeholders: string[] | undefined = undefined;
       let cachedActiveVersionId: string | undefined = undefined;
+      let cachedPendingReviewSections: Record<string, PendingReviewItem> | undefined = undefined;
       try {
         if (snapshot) {
           cachedVersions = Array.isArray(snapshot.versions) ? snapshot.versions : [];
@@ -566,6 +573,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           cachedDetectedState = snapshot.detectedState;
           cachedStakeholders = Array.isArray(snapshot.stakeholders) ? snapshot.stakeholders : undefined;
           cachedActiveVersionId = snapshot.activeVersionId;
+          cachedPendingReviewSections = snapshot.pendingReviewSections;
         }
         // Fallback to the granular legacy caches when no snapshot exists yet
         if (!cachedVersions.length) {
@@ -685,6 +693,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           cachedActiveVersionId && versions.some(v => v.id === cachedActiveVersionId)
             ? cachedActiveVersionId
             : versions[versions.length - 1]?.id,
+        pendingReviewSections: cachedPendingReviewSections || {},
       };
 
       let cachedSavedState: string | null = null;
@@ -1784,6 +1793,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         let updatedMat: LFAMatrix | undefined = currentMat ? { ...currentMat } : undefined;
         const updatedSections: string[] = [];
+        // Section ids the AI actually re-aligned in this turn. Only these come
+        // off the amber pending list; everything else stays until the user
+        // itself clears it (Align all with AI / Dismiss / Reviewed).
+        const alignedSectionIds: string[] = [];
 
         if (updatedMat) {
           let nextImpactStmt = updatedMat.impact?.statement || activeConversation.context?.expectedChange || '';
@@ -1804,6 +1817,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               goal: synthImpact.items[0]?.statement || updatedMat.goal,
             };
             updatedSections.push('Impact & Impact Indicators');
+            alignedSectionIds.push('section-impact');
           }
 
           const nonBeneficiaryPersonas = (updatedMat.personas || []).filter(
@@ -1824,6 +1838,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }),
             };
             updatedSections.push('Outcomes & Outcome Indicators');
+            alignedSectionIds.push('section-outcomes');
           }
 
           if (wantsActivities && nonBeneficiaryPersonas.length > 0) {
@@ -1839,6 +1854,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }),
             };
             updatedSections.push('Activities');
+            alignedSectionIds.push('section-activities');
           }
 
           if (wantsOutputs && nonBeneficiaryPersonas.length > 0) {
@@ -1855,6 +1871,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }),
             };
             updatedSections.push('Outputs');
+            alignedSectionIds.push('section-outputs');
           }
 
           if (wantsInputs) {
@@ -1863,6 +1880,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               resources: synthesizeInputsAndResources(challengeText, nextImpactStmt, currentRoles),
             };
             updatedSections.push('Inputs & Resources');
+            alignedSectionIds.push('section-inputs');
           }
         }
 
@@ -1883,13 +1901,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const stakeholderAdvice = mentionsStakeholders
           ? `${updatedSummary ? '\n\n' : ''}I won't modify your **Stakeholders** automatically — you stay in control of who is included. Based on your updated framework, adding these stakeholders could strengthen your outcomes:\n\n${recLines}\n\nYou can add any of them directly from the **Stakeholders** section on the right.`
           : '';
+        if (mentionsStakeholders) alignedSectionIds.push('section-stakeholders');
 
-        const aiRecMsg: ChatMessage = {
-          id: `msg-align-advice-${Date.now()}`,
-          sender: 'ai',
-          text: (updatedSummary + stakeholderAdvice) || 'Your framework is up to date with your latest edits.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
+        const aiRecMsgBase = (updatedSummary + stakeholderAdvice) || 'Your framework is up to date with your latest edits.';
 
         const existingVersions: LFAVersion[] = activeConversation.context?.versions || [];
         const versionBuilt = updatedMat && updatedSections.length > 0
@@ -1903,6 +1917,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         setActiveConversation(prev => {
           if (!prev) return null;
+          const prevPending = (prev.context?.pendingReviewSections || {}) as Record<string, PendingReviewItem>;
+          const nextPending = { ...prevPending };
+          alignedSectionIds.forEach(id => { delete nextPending[id]; });
+          const aiRecMsg: ChatMessage = {
+            id: `msg-align-advice-${Date.now()}`,
+            sender: 'ai',
+            text: aiRecMsgBase + formatPendingReviewNote(nextPending),
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          };
           return {
             ...prev,
             context: {
@@ -1911,7 +1934,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               expectedChange: updatedMat?.impact?.statement || prev.context?.expectedChange,
               versions: versionBuilt ? versionBuilt.nextVersions : prev.context?.versions,
               activeVersionId: versionBuilt ? versionBuilt.activeVersion.id : prev.context?.activeVersionId,
-              pendingReviewSections: {},
+              pendingReviewSections: nextPending,
             },
             messages: [...prev.messages, aiRecMsg],
           };
@@ -1956,10 +1979,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? buildDownstreamReviewNudge(editedSectionId, refinement.updatedMatrix, activeConversation.context)
           : { reviewNudge: null, pendingUpdates: {} as Record<string, PendingReviewItem> };
 
+        // Merge previous pending sections with this edit so the chat message
+        // shows everything still flagged amber on the panel.
+        const prevPendingBefore: Record<string, PendingReviewItem> = {
+          ...((activeConversation.context?.pendingReviewSections || {}) as Record<string, PendingReviewItem>),
+          ...pendingUpdates,
+        };
+        if (editedSectionId) delete prevPendingBefore[editedSectionId];
+
         const aiMsg: ChatMessage = {
           id: `msg-refine-${Date.now()}`,
           sender: 'ai',
-          text: `${refinement.responseMessage}${formatAmendmentReviewNote(reviewNudge)}`,
+          text: `${refinement.responseMessage}${formatPendingReviewNote(prevPendingBefore)}`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           lfaMatrix: refinement.updatedMatrix,
           reviewNudge: reviewNudge || undefined,
@@ -2044,29 +2075,33 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (currentMat) {
           const refinement = handleConversationalRefinement(text, currentMat);
           const editedSectionId = detectEditedSectionId(currentMat, refinement.updatedMatrix);
-          const { reviewNudge } = editedSectionId
+          const { reviewNudge, pendingUpdates } = editedSectionId
             ? buildDownstreamReviewNudge(editedSectionId, refinement.updatedMatrix, activeConversation.context)
-            : { reviewNudge: null };
-          const aiMsg: ChatMessage = {
-            id: `msg-refine-${Date.now()}`,
-            sender: 'ai',
-            text: `${refinement.responseMessage}${formatAmendmentReviewNote(reviewNudge)}`,
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            lfaMatrix: refinement.updatedMatrix,
-            reviewNudge: reviewNudge || undefined,
-            sources: getDefaultSources(
-              activeConversation.context?.detectedState || 'State',
-              refinement.updatedMatrix.frameworkType || 'Foundational Literacy'
-            ),
-          };
+            : { reviewNudge: null, pendingUpdates: {} as Record<string, PendingReviewItem> };
 
           setActiveConversation(prev => {
             if (!prev) return null;
+            const prevPending = (prev.context?.pendingReviewSections || {}) as Record<string, PendingReviewItem>;
+            const nextPending: Record<string, PendingReviewItem> = { ...prevPending, ...pendingUpdates };
+            if (editedSectionId) delete nextPending[editedSectionId];
+            const aiMsg: ChatMessage = {
+              id: `msg-refine-${Date.now()}`,
+              sender: 'ai',
+              text: `${refinement.responseMessage}${formatPendingReviewNote(nextPending)}`,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              lfaMatrix: refinement.updatedMatrix,
+              reviewNudge: reviewNudge || undefined,
+              sources: getDefaultSources(
+                activeConversation.context?.detectedState || 'State',
+                refinement.updatedMatrix.frameworkType || 'Foundational Literacy'
+              ),
+            };
             return {
               ...prev,
               context: {
                 ...prev.context,
                 lfaMatrix: refinement.updatedMatrix,
+                pendingReviewSections: nextPending,
               },
               messages: [...prev.messages, aiMsg],
             };
@@ -3126,6 +3161,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ? buildDownstreamReviewNudge(editedSectionId, updatedMatrix, activeConversation.context)
       : { reviewNudge: null, pendingUpdates: {} as Record<string, PendingReviewItem> };
 
+    // Preview the merged pending list so the chat message mirrors the panel.
+    const prevPendingPreview: Record<string, PendingReviewItem> = {
+      ...((activeConversation.context?.pendingReviewSections || {}) as Record<string, PendingReviewItem>),
+      ...pendingUpdates,
+    };
+    if (editedSectionId) delete prevPendingPreview[editedSectionId];
+
     setActiveConversation(prev => {
       if (!prev) return null;
       const updatedStakeholderNames = updatedMatrix.personas?.map(p => p.role) || prev.context?.stakeholders;
@@ -3139,7 +3181,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const baseNote = computedNote || (reviewNudge ? `Updated **${reviewNudge.sourceSectionLabel}**.` : undefined);
-      const effectiveNote = baseNote ? `${baseNote}${formatAmendmentReviewNote(reviewNudge)}` : undefined;
+      const effectiveNote = baseNote ? `${baseNote}${formatPendingReviewNote(nextPending)}` : undefined;
       const shouldNotify = notifyInChat && (Boolean(effectiveNote) && (!isFirstVersion || Boolean(reviewNudge)));
       const newMessages = shouldNotify
         ? [

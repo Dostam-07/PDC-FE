@@ -171,7 +171,7 @@ export function buildDownstreamReviewNudge(
           .map((s) => s.label)
           .join(', ')}, and ${affectedSections[affectedSections.length - 1].label}`;
 
-  const message = `Since ${sourceLabel} was updated, we request you to have a look at ${namesList} that may be affected before proceeding.`;
+  const message = `Thanks — that's updated. These are the things we need to think about next:`;
 
   const now = Date.now();
   const pendingUpdates: Record<string, PendingReviewItem> = {};
@@ -198,5 +198,32 @@ export function buildDownstreamReviewNudge(
 export function formatAmendmentReviewNote(reviewNudge: ReviewNudge | null | undefined): string {
   if (!reviewNudge || reviewNudge.affectedSections.length === 0) return '';
   const list = reviewNudge.affectedSections.map((s) => `• **${s.label}**`).join('\n');
-  return `\n\nWe request you to have a look at these areas that may be affected as you have made some amendments before proceeding:\n${list}\n\nOnce everything looks good, we can continue.`;
+  return `\n\nThanks — that's updated. These are the things we need to think about next:\n${list}`;
+}
+
+const SECTION_ORDER = [
+  'section-challenges',
+  'section-impact',
+  'section-stakeholders',
+  'section-outcomes',
+  'section-activities',
+  'section-outputs',
+  'section-inputs',
+];
+
+/**
+ * Lists every section still awaiting review, so the chat message mirrors the
+ * amber highlights on the right panel. Stays until the user clears it
+ * (Fix all with AI / Dismiss / Reviewed).
+ */
+export function formatPendingReviewNote(pending: Record<string, PendingReviewItem> | undefined): string {
+  const keys = Object.keys(pending || {});
+  if (keys.length === 0) return '';
+  const ordered = [...keys].sort((a, b) => {
+    const ia = SECTION_ORDER.indexOf(a);
+    const ib = SECTION_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+  const list = ordered.map((id) => `• **${SECTION_LABELS[id] || id}**`).join('\n');
+  return `\n\nThanks — that's updated. These are the things we need to think about next:\n${list}`;
 }

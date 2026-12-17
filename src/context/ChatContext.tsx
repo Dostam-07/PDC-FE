@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Conversation, ChatMessage, SourceCitation, LFAVersion, PendingReviewItem } from '../types/chat';
 import { LFAMatrix, LFAOutcome, LFAActivity, LFAOutput } from '../types/lfa';
-import { detectEditedSectionId, buildDownstreamReviewNudge, formatPendingReviewNote } from '../utils/sectionNudges';
+import { detectEditedSectionId, buildDownstreamReviewNudge, formatPendingReviewNote, expandWithDownstreamSections } from '../utils/sectionNudges';
 import { selectOptionalChallengeProbe, synthesizeChallengeDraft } from '../utils/challengeStatement';
 import { pdcApiService, RealConversation, RealDraft, ImpactReview } from '../services/pdcApiService';
 import { handleConversationalRefinement, findStakeholderDef, KNOWN_STAKEHOLDERS } from '../utils/conversationRefinement';
@@ -1784,12 +1784,39 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
         const currentRolesLower = currentRoles.map((r: string) => r.toLowerCase());
 
-        const mentionsStakeholders = /stakeholder/i.test(text);
-        const wantsImpact = /\bimpact\b/i.test(text);
-        const wantsOutcomes = /\boutcome/i.test(text);
-        const wantsActivities = /\bactivit/i.test(text);
-        const wantsOutputs = /\boutput/i.test(text);
-        const wantsInputs = /\b(input|resource)/i.test(text);
+        // Only look at the section(s) named as the target. The trailing clause
+        // ("...to align with the updated <source>") mentions the section that
+        // triggered the review, which must not be mistaken for a target —
+        // otherwise updating Inputs would also rewrite Outcomes just because
+        // the source label said "Outcomes & Outcome Indicators".
+        const targetText = text.replace(
+          /\s+(to align with|with the updated|with my recent edits|based on the updated)[\s\S]*$/i,
+          ''
+        );
+        const mentionsStakeholders = /stakeholder/i.test(targetText);
+        const isStakeholderSuggestion = /^(please\s+)?suggest\b/i.test(text.trim());
+        const wantsImpact = !isStakeholderSuggestion && /\bimpact\b/i.test(targetText);
+        const wantsOutcomes = !isStakeholderSuggestion && /\boutcome/i.test(targetText);
+        const wantsActivities = !isStakeholderSuggestion && /\bactivit/i.test(targetText);
+        const wantsOutputs = !isStakeholderSuggestion && /\boutput/i.test(targetText);
+        const wantsInputs = !isStakeholderSuggestion && /\b(input|resource)/i.test(targetText);
+
+        // One 'Update with AI' click on a section re-aligns its whole downstream
+        // chain (impact -> outcomes -> activities -> outputs -> inputs), so the
+        // framework stays coherent without clearing each amber section by hand.
+        const requestedSectionIds: string[] = [];
+        if (wantsImpact) requestedSectionIds.push('section-impact');
+        if (wantsOutcomes) requestedSectionIds.push('section-outcomes');
+        if (wantsActivities) requestedSectionIds.push('section-activities');
+        if (wantsOutputs) requestedSectionIds.push('section-outputs');
+        if (wantsInputs) requestedSectionIds.push('section-inputs');
+        const expandedSectionIds = expandWithDownstreamSections(requestedSectionIds);
+
+        const alignImpact = expandedSectionIds.includes('section-impact');
+        const alignOutcomes = expandedSectionIds.includes('section-outcomes');
+        const alignActivities = expandedSectionIds.includes('section-activities');
+        const alignOutputs = expandedSectionIds.includes('section-outputs');
+        const alignInputs = expandedSectionIds.includes('section-inputs');
 
         let updatedMat: LFAMatrix | undefined = currentMat ? { ...currentMat } : undefined;
         const updatedSections: string[] = [];
@@ -1801,7 +1828,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (updatedMat) {
           let nextImpactStmt = updatedMat.impact?.statement || activeConversation.context?.expectedChange || '';
 
-          if (wantsImpact) {
+          if (alignImpact) {
             const synthImpact = synthesizeImpactAndIndicators(
               nextImpactStmt || challengeText,
               challengeText,
@@ -1824,7 +1851,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             p => !isBeneficiaryStakeholder(p.role)
           );
 
-          if (wantsOutcomes && nonBeneficiaryPersonas.length > 0) {
+          if (alignOutcomes && nonBeneficiaryPersonas.length > 0) {
             updatedMat = {
               ...updatedMat,
               outcomes: nonBeneficiaryPersonas.map((p, idx) => {
@@ -1841,7 +1868,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             alignedSectionIds.push('section-outcomes');
           }
 
-          if (wantsActivities && nonBeneficiaryPersonas.length > 0) {
+          if (alignActivities && nonBeneficiaryPersonas.length > 0) {
             updatedMat = {
               ...updatedMat,
               activities: nonBeneficiaryPersonas.map((p, idx) => {
@@ -1857,7 +1884,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             alignedSectionIds.push('section-activities');
           }
 
-          if (wantsOutputs && nonBeneficiaryPersonas.length > 0) {
+          if (alignOutputs && nonBeneficiaryPersonas.length > 0) {
             updatedMat = {
               ...updatedMat,
               outputs: nonBeneficiaryPersonas.map((p, idx) => {
@@ -1874,7 +1901,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             alignedSectionIds.push('section-outputs');
           }
 
-          if (wantsInputs) {
+          if (alignInputs) {
             updatedMat = {
               ...updatedMat,
               resources: synthesizeInputsAndResources(challengeText, nextImpactStmt, currentRoles),

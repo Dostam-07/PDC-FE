@@ -12,7 +12,61 @@ export const SECTION_LABELS: Record<string, string> = {
   'section-inputs': 'Inputs & Resources',
 };
 
-const DOWNSTREAM_CASCADE: Record<string, string[]> = {
+/**
+ * Sections that should be re-aligned together when one section is aligned, in
+ * causal order (impact -> outcomes -> activities -> outputs -> inputs).
+ * Unlike DOWNSTREAM_CASCADE this is one-directional: changing inputs does not
+ * rewrite activities/outputs, so a targeted edit never wipes user edits above it.
+ */
+const ALIGN_CHAIN: Record<string, string[]> = {
+  'section-challenges': [
+    'section-impact',
+    'section-outcomes',
+    'section-activities',
+    'section-outputs',
+    'section-inputs',
+  ],
+  'section-impact': [
+    'section-outcomes',
+    'section-activities',
+    'section-outputs',
+    'section-inputs',
+  ],
+  'section-stakeholders': [
+    'section-outcomes',
+    'section-activities',
+    'section-outputs',
+    'section-inputs',
+  ],
+  'section-outcomes': [
+    'section-activities',
+    'section-outputs',
+    'section-inputs',
+  ],
+  'section-activities': [
+    'section-outputs',
+    'section-inputs',
+  ],
+  'section-outputs': [
+    'section-inputs',
+  ],
+  'section-inputs': [],
+};
+
+/**
+ * Expands the requested section ids with their downstream dependents, so one
+ * 'Update with AI' click re-aligns the whole chain coherently.
+ */
+export function expandWithDownstreamSections(sectionIds: string[]): string[] {
+  const out = new Set<string>();
+  sectionIds.forEach((id) => {
+    out.add(id);
+    (ALIGN_CHAIN[id] || []).forEach((dep) => out.add(dep));
+  });
+  return Array.from(out);
+}
+
+export const DOWNSTREAM_CASCADE: Record<string, string[]> = {
   'section-challenges': [
     'section-impact',
     'section-stakeholders',

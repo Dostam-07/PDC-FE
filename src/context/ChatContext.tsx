@@ -1794,7 +1794,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ''
         );
         const mentionsStakeholders = /stakeholder/i.test(targetText);
-        const isStakeholderSuggestion = /^(please\s+)?suggest\b/i.test(text.trim());
+        const isStakeholderSuggestion =
+          mentionsStakeholders && /^(please\s+)?suggest\b/i.test(text.trim());
         const wantsImpact = !isStakeholderSuggestion && /\bimpact\b/i.test(targetText);
         const wantsOutcomes = !isStakeholderSuggestion && /\boutcome/i.test(targetText);
         const wantsActivities = !isStakeholderSuggestion && /\bactivit/i.test(targetText);
@@ -1805,14 +1806,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // chain (impact -> outcomes -> activities -> outputs -> inputs), so the
         // framework stays coherent without clearing each amber section by hand.
         const requestedSectionIds: string[] = [];
-        if (wantsImpact) requestedSectionIds.push('section-impact');
+        // section-impact is deliberately not pushed: the AI never rewrites the
+        // impact statement/indicators, so asking about it must not cascade a
+        // rewrite of downstream sections either — it only prompts the user.
         if (wantsOutcomes) requestedSectionIds.push('section-outcomes');
         if (wantsActivities) requestedSectionIds.push('section-activities');
         if (wantsOutputs) requestedSectionIds.push('section-outputs');
         if (wantsInputs) requestedSectionIds.push('section-inputs');
         const expandedSectionIds = expandWithDownstreamSections(requestedSectionIds);
 
-        const alignImpact = expandedSectionIds.includes('section-impact');
         const alignOutcomes = expandedSectionIds.includes('section-outcomes');
         const alignActivities = expandedSectionIds.includes('section-activities');
         const alignOutputs = expandedSectionIds.includes('section-outputs');
@@ -1826,26 +1828,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const alignedSectionIds: string[] = [];
 
         if (updatedMat) {
-          let nextImpactStmt = updatedMat.impact?.statement || activeConversation.context?.expectedChange || '';
-
-          if (alignImpact) {
-            const synthImpact = synthesizeImpactAndIndicators(
-              nextImpactStmt || challengeText,
-              challengeText,
-              activeState
-            );
-            nextImpactStmt = synthImpact.combinedStatements;
-            updatedMat = {
-              ...updatedMat,
-              impact: {
-                statement: synthImpact.combinedStatements,
-                indicators: synthImpact.combinedIndicators,
-              },
-              goal: synthImpact.items[0]?.statement || updatedMat.goal,
-            };
-            updatedSections.push('Impact & Impact Indicators');
-            alignedSectionIds.push('section-impact');
-          }
+          // The impact statement and indicators are user-owned: the AI only
+          // prompts the user to review them (see userOwnedPrompts below) and
+          // never rewrites them here.
+          const nextImpactStmt = updatedMat.impact?.statement || activeConversation.context?.expectedChange || '';
 
           const nonBeneficiaryPersonas = (updatedMat.personas || []).filter(
             p => !isBeneficiaryStakeholder(p.role)
@@ -1925,12 +1911,26 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? `I've updated **${updatedSections.join(', ')}** on the right panel to align with your latest changes.`
           : '';
 
-        const stakeholderAdvice = mentionsStakeholders
-          ? `${updatedSummary ? '\n\n' : ''}I won't modify your **Stakeholders** automatically — you stay in control of who is included. Based on your updated framework, adding these stakeholders could strengthen your outcomes:\n\n${recLines}\n\nYou can add any of them directly from the **Stakeholders** section on the right.`
-          : '';
-        if (mentionsStakeholders) alignedSectionIds.push('section-stakeholders');
+        // Sections the AI never edits — Challenge, Impact statement/indicators
+        // and Stakeholders are the user's own inputs/selections. The AI only
+        // prompts them to review/update (and they are free to ignore it).
+        const userOwnedPrompts: string[] = [];
 
-        const aiRecMsgBase = (updatedSummary + stakeholderAdvice) || 'Your framework is up to date with your latest edits.';
+        if (wantsImpact) {
+          userOwnedPrompts.push(
+            `**Impact & Impact Indicators** — I won't change these for you: the impact statement and indicators are your call. Please review them against your latest changes and edit them yourself if they no longer fit (use **Edit** on the Impact section). You can ignore this if they still read right.`
+          );
+        }
+
+        if (mentionsStakeholders) {
+          userOwnedPrompts.push(
+            `**Stakeholders** — I won't modify these automatically; you stay in control of who is included. Based on your updated framework, adding these could strengthen your outcomes:\n\n${recLines}\n\nYou can add any of them directly from the **Stakeholders** section on the right, or ignore this if your current set still fits.`
+          );
+        }
+
+        const adviceSections = [updatedSummary, ...userOwnedPrompts].filter(Boolean).join('\n\n');
+
+        const aiRecMsgBase = adviceSections || 'Your framework is up to date with your latest edits.';
 
         const existingVersions: LFAVersion[] = activeConversation.context?.versions || [];
         const versionBuilt = updatedMat && updatedSections.length > 0

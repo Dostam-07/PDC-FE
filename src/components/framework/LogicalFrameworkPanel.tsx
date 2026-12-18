@@ -232,9 +232,15 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
           <button
             type="button"
             onClick={() => {
-              clearPendingReview(sectionId);
+              // Challenge, Impact statement/indicators and Stakeholders belong
+              // to the user: the AI only prompts them to review/update those,
+              // so their amber flag stays until the user edits or marks
+              // Reviewed (or dismisses it). Only AI-editable sections (and the
+              // downstream chain the AI re-aligns) are cleared by the handler.
               if (sectionId === 'section-stakeholders') {
                 sendMessage(`Please suggest stakeholders that would strengthen my outcomes based on the updated ${pending.sourceSectionLabel}.`);
+              } else if (sectionId === 'section-impact') {
+                sendMessage(`Please suggest how I could update Impact & Impact Indicators to align with the updated ${pending.sourceSectionLabel}.`);
               } else {
                 sendMessage(`Please review and update ${sectionLabel} to align with the updated ${pending.sourceSectionLabel}.`);
               }
@@ -242,7 +248,7 @@ export const LogicalFrameworkPanel: React.FC<LogicalFrameworkPanelProps> = ({
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white text-[10.5px] font-semibold transition-colors cursor-pointer"
           >
             <Sparkles className="w-3 h-3" />
-            <span>{sectionId === 'section-stakeholders' ? 'Suggest with AI' : 'Update with AI'}</span>
+            <span>{sectionId === 'section-stakeholders' || sectionId === 'section-impact' ? 'Suggest with AI' : 'Update with AI'}</span>
           </button>
           <button
             type="button"
@@ -1824,8 +1830,11 @@ Risks: ${(matrix?.risks || []).map(r => `${r.risk} (Mitigation: ${r.mitigation})
                 <button
                   type="button"
                   onClick={() => {
+                    // Do not clear the flags up front: the handler clears only
+                    // the sections the AI actually re-aligns (Outcomes,
+                    // Activities, Outputs, Inputs). Impact / Stakeholders stay
+                    // amber because the AI only prompts the user for those.
                     const pendingIds = Object.keys(pendingReviewSections);
-                    clearAllPendingReviews();
                     sendMessage(`Please review and align these sections (${pendingIds.map(id => id.replace('section-', '')).join(', ')}) with my recent edits.`);
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-semibold transition-colors cursor-pointer"

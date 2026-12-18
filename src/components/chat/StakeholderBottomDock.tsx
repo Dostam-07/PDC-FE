@@ -381,41 +381,43 @@ export const StakeholderBottomDock: React.FC<StakeholderBottomDockProps> = ({
           </div>
         )}
 
-        {/* Bottom Action Bar: "+ Add more" | "N selected" | "Skip" | "Build framework" */}
+        {/* Bottom Action Bar: "Skip" | "Add more" | "N selected" | "Done" (Skip pinned bottom-left, matching the other popups) */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-200/70">
-          <button
-            type="button"
-            onClick={() => setIsExpanded(prev => !prev)}
-            className="text-[11.5px] font-medium text-gray-700 hover:text-purple-700 transition-colors cursor-pointer flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-gray-100/80 whitespace-nowrap shrink-0"
-          >
-            {isExpanded ? (
-              <>
-                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                <span>Show suggested</span>
-              </>
-            ) : (
-              <>
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>Add more</span>
-              </>
-            )}
-          </button>
-
-          <div className="flex items-center gap-2 ml-auto shrink-0">
-            <span className="text-[11.5px] text-gray-500 font-medium tabular-nums whitespace-nowrap">
-              {selected.length} selected
-            </span>
-
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleSkipStakeholders}
               disabled={sending}
-              className="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 hover:text-gray-900 text-[11.5px] font-medium flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="px-3 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 hover:text-gray-900 text-[11.5px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               title="Proceed with preliminary stakeholders and revisit later"
             >
               <SkipForward className="w-3.5 h-3.5 shrink-0" />
               <span>Skip</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setIsExpanded(prev => !prev)}
+              className="text-[11.5px] font-medium text-gray-700 hover:text-purple-700 transition-colors cursor-pointer flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-gray-100/80 whitespace-nowrap shrink-0"
+            >
+              {isExpanded ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                  <span>Show suggested</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Add more</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto shrink-0">
+            <span className="text-[11.5px] text-gray-500 font-medium tabular-nums whitespace-nowrap">
+              {selected.length} selected
+            </span>
 
             <button
               type="button"

@@ -370,22 +370,31 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
     if (!activeQuickReplyMsg?.quickReplies?.length) return null;
     const all = activeQuickReplyMsg.quickReplies;
     const skipMatches = all.filter((r) => /^skip\b/i.test(r.trim()));
-    // When 'Skip' is the only reply it is shown as an option chip (e.g. the
-    // impact statement question dock); no need for a duplicate Skip button.
+    // Non-skip replies stay as selectable option chips. Skip replies live in
+    // the shared bottom-left footer CTA of the dock:
+    //  - state question: Skip stays in the header (top-right), as before
+    //  - challenge / impact extra questions: 'Skip and draft now' stays in the
+    //    multi-select footer (bottom-left), as before
+    //  - impact statement question (skip-only replies): the Skip CTA is the
+    //    same bottom-left footer button as every other popup card.
     const hasNonSkipOptions = all.length > skipMatches.length;
-    const skipReplies = hasNonSkipOptions ? skipMatches : [];
+    const skipReplies = skipMatches;
     const baseOptions = hasNonSkipOptions
       ? all.filter((r) => !/^skip\b/i.test(r.trim()))
-      : all;
+      : [];
     const isMultiMode = Boolean(activeQuickReplyMsg.multiSelectQuickReplies);
     const optionReplies = isMultiMode
       ? Array.from(new Set([...baseOptions, ...customQuickReplies]))
       : baseOptions;
     const useCompactGrid = optionReplies.length >= 2 && optionReplies.every((r) => r.trim().length <= 32);
+    // Skip-only replies (no option chips) render the unified footer Skip CTA.
+    const showFooterSkip = skipReplies.length > 0 && !hasNonSkipOptions;
     return {
       msg: activeQuickReplyMsg,
       optionReplies,
       skipReplies,
+      hasNonSkipOptions,
+      showFooterSkip,
       isMultiMode,
       useCompactGrid,
     };
@@ -654,7 +663,7 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
               <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200/80 tabular-nums shrink-0">
                 {selectedQuickReplies.length} / {quickReplyState.optionReplies.length} selected
               </span>
-            ) : quickReplyState.skipReplies.length > 0 ? (
+            ) : quickReplyState.hasNonSkipOptions && quickReplyState.skipReplies.length > 0 ? (
               <button
                 type="button"
                 onClick={() => sendMessage(quickReplyState.skipReplies[0])}
@@ -668,6 +677,7 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
           </div>
 
           {/* Claude-style Selectable Option Cards */}
+          {quickReplyState.optionReplies.length > 0 && (
           <div className="p-2.5 flex-1 min-h-0 overflow-y-auto">
             <div className={quickReplyState.useCompactGrid ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'space-y-1.5'}>
               {quickReplyState.optionReplies.map((reply, idx) => {
@@ -720,14 +730,15 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
               })}
             </div>
           </div>
+          )}
 
           {/* Flush Integrated "Type your own" Input Row */}
           <div className="shrink-0 px-2.5 py-2 bg-gray-50/50 focus-within:bg-white border-t border-gray-100 transition-colors">
             {composerBox}
           </div>
 
-          {/* Pinned Multi-Select Footer */}
-          {quickReplyState.isMultiMode && (
+          {/* Pinned Footer: unified bottom-left Skip CTA (+ Send selected for multi-select) */}
+          {(quickReplyState.isMultiMode || quickReplyState.showFooterSkip) && (
             <div className="shrink-0 px-3.5 py-2 bg-gray-50/80 border-t border-gray-200/80 flex items-center justify-between gap-2">
               {quickReplyState.skipReplies.length > 0 ? (
                 <button
@@ -742,7 +753,7 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
                 <span className="text-[11px] text-gray-400">Select one or more options above</span>
               )}
 
-              {(() => {
+              {quickReplyState.isMultiMode && (() => {
                 const pendingDraft = inputText.trim();
                 const mergedToSend = pendingDraft && !selectedQuickReplies.some((r) => r.toLowerCase().trim() === pendingDraft.toLowerCase())
                   ? [...selectedQuickReplies, pendingDraft]

@@ -13,6 +13,7 @@ import { getLocalizedText } from '../utils/i18n';
 import { generateImpactIndicatorOptions, generateSuggestedImpactStatements, selectImpactProbes, synthesizeImpactAndIndicators, SynthesizedImpactDraft } from '../utils/impactIndicators';
 import { isBeneficiaryStakeholder, synthesizeStakeholderWorkstream, synthesizeInputsAndResources } from '../utils/outcomeSynthesis';
 import { deriveOutputIndicator } from '../utils/outputIndicators';
+import { isOffTopicMessage, OFF_TOPIC_COMPANION_REPLY } from '../utils/offTopicGuard';
 
 const VERSION_WINDOW_MS = 60 * 1000;
 
@@ -984,6 +985,26 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const backendState = activeConversation.context?.backendState;
       await simulateThinkingDelay();
+
+      // Off-topic guard: when the user wanders away from programme design,
+      // gently steer the conversation back instead of misreading the message
+      // as an instruction / state name / impact statement. While the impact
+      // question is open, the impact-specific probe handles off-topic text
+      // itself (it asks for the intended impact instead of drafting).
+      const isImpactProbeState =
+        backendState === 'awaiting_impact' || backendState === 'probing_impact';
+      if (!isImpactProbeState && isOffTopicMessage(text)) {
+        const offTopicMsg: ChatMessage = {
+          id: `msg-offtopic-${Date.now()}`,
+          sender: 'ai',
+          text: OFF_TOPIC_COMPANION_REPLY,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setActiveConversation(prev =>
+          prev ? { ...prev, messages: [...prev.messages, offTopicMsg] } : null
+        );
+        return;
+      }
 
       // 1. Detect state in input or existing context
       const detectedStateInInput = detectStateInText(text);

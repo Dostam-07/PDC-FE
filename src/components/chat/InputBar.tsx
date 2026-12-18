@@ -369,8 +369,12 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
   const quickReplyState = useMemo(() => {
     if (!activeQuickReplyMsg?.quickReplies?.length) return null;
     const all = activeQuickReplyMsg.quickReplies;
-    const skipReplies = all.filter((r) => /^skip\b/i.test(r.trim()));
-    const baseOptions = all.length > skipReplies.length
+    const skipMatches = all.filter((r) => /^skip\b/i.test(r.trim()));
+    // When 'Skip' is the only reply it is shown as an option chip (e.g. the
+    // impact statement question dock); no need for a duplicate Skip button.
+    const hasNonSkipOptions = all.length > skipMatches.length;
+    const skipReplies = hasNonSkipOptions ? skipMatches : [];
+    const baseOptions = hasNonSkipOptions
       ? all.filter((r) => !/^skip\b/i.test(r.trim()))
       : all;
     const isMultiMode = Boolean(activeQuickReplyMsg.multiSelectQuickReplies);
@@ -690,15 +694,17 @@ export const InputBar: React.FC<InputBarProps> = ({ onOpenDocumentUpload, varian
                         : 'bg-white border-gray-200/80 hover:border-purple-300 hover:bg-purple-50/35 hover:shadow-2xs'
                     }`}
                   >
-                    <span
-                      className={`w-5 h-5 rounded-md flex items-center justify-center text-[10.5px] font-semibold tabular-nums shrink-0 transition-colors ${
-                        isSelected
-                          ? 'bg-purple-600 text-white'
-                          : 'bg-gray-100 text-gray-500 group-hover:bg-purple-100 group-hover:text-purple-700'
-                      }`}
-                    >
-                      {isSelected ? <Check className="w-3 h-3 stroke-[2.6]" /> : idx + 1}
-                    </span>
+                    {(quickReplyState.optionReplies.length > 1 || isMulti) && (
+                      <span
+                        className={`w-5 h-5 rounded-md flex items-center justify-center text-[10.5px] font-semibold tabular-nums shrink-0 transition-colors ${
+                          isSelected
+                            ? 'bg-purple-600 text-white'
+                            : 'bg-gray-100 text-gray-500 group-hover:bg-purple-100 group-hover:text-purple-700'
+                        }`}
+                      >
+                        {isSelected ? <Check className="w-3 h-3 stroke-[2.6]" /> : idx + 1}
+                      </span>
+                    )}
                     <span
                       className={`text-[12.5px] leading-snug flex-1 min-w-0 ${
                         isSelected ? 'text-gray-900 font-medium' : 'text-gray-800 group-hover:text-gray-950'

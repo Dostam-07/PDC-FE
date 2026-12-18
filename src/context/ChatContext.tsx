@@ -1226,7 +1226,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const finalChallenge = activeConversation.context?.lfaMatrix?.challengeStatement || activeConversation.context?.challenge || initialProblem;
           // Free-flowing text, not a chip picker: the user writes their intended
           // impact in their own words. Follow-up questions are only asked if what
-          // they wrote is vague, institutional-only or off-topic.
+          // they wrote is vague, institutional-only or off-topic. A single 'Skip'
+          // quick reply keeps the composer dock visible (same UI as the state /
+          // challenge / impact probe questions) and lets the user skip drafting.
           const impactAskMsg: ChatMessage = {
             id: `msg-impact-ask-${Date.now()}`,
             sender: 'ai',
@@ -1234,6 +1236,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             i18nKey: 'ask.impact',
             i18nVariables: { STATE: stateName, CHALLENGE: finalChallenge },
+            quickReplies: ['Skip'],
           };
           setActiveConversation(prev => {
             if (!prev) return null;
